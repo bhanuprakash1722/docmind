@@ -16,7 +16,7 @@ One meaningful step per day.
 9. [done, Day 9] Kafka topic config + DocumentCreated event + producer in api-service
 10. [done, Day 10] indexer-service consumer: embed chunks, store vectors (idempotent on chunkId)
 11. [done, Day 11] Integration test with EmbeddedKafka + fake embedder
-12. First end-to-end local run documented
+12. [done, Day 12] First end-to-end local run documented
 
 ## Week 3 - search + hardening
 13. POST /api/search: query embedding + pgvector cosine top-k

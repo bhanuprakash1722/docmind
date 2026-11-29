@@ -1,5 +1,6 @@
 package com.docmind.api;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -12,8 +13,14 @@ public class Document {
 
     @Id
     private UUID id;
+
+    @Column(nullable = false, length = 200)
     private String title;
+
+    /** Bodies run up to 50,000 chars (see DocumentRequest), far past varchar(255). */
+    @Column(nullable = false, columnDefinition = "TEXT")
     private String body;
+
     private Instant createdAt;
 
     protected Document() {
