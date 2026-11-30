@@ -1,0 +1,53 @@
+package com.docmind.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class SearchServiceTest {
+
+    private final Embedder embedder = mock(Embedder.class);
+    private final SearchStore store = mock(SearchStore.class);
+    private final SearchService service = new SearchService(embedder, store);
+
+    @Test
+    void embedsTheQueryAndReturnsNearestChunks() {
+        float[] vector = new float[384];
+        vector[0] = 1f;
+        when(embedder.embed("kafka offsets")).thenReturn(vector);
+        List<SearchHit> hits = List.of(
+                new SearchHit(UUID.randomUUID(), "Kafka notes", 0, "Kafka is...", 0.93));
+        when(store.findNearest(vector, 5)).thenReturn(hits);
+
+        List<SearchHit> result = service.search(new SearchRequest("kafka offsets", null));
+
+        assertEquals(hits, result);
+        verify(embedder).embed("kafka offsets");
+        verify(store).findNearest(vector, 5);
+    }
+
+    @Test
+    void defaultsLimitToFive() {
+        when(embedder.embed(eq("q"))).thenReturn(new float[384]);
+
+        service.search(new SearchRequest("q", null));
+
+        verify(store).findNearest(org.mockito.ArgumentMatchers.any(), eq(5));
+    }
+
+    @Test
+    void passesAnExplicitLimitThrough() {
+        float[] vector = new float[384];
+        when(embedder.embed("q")).thenReturn(vector);
+
+        service.search(new SearchRequest("q", 20));
+
+        verify(store).findNearest(vector, 20);
+    }
+}

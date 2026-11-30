@@ -16,5 +16,6 @@ spring:
 server:
   port: 8081
 docmind:
+  embedder: djl
   topics:
     document-created: docmind.document-created

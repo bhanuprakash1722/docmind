@@ -19,7 +19,7 @@ One meaningful step per day.
 12. [done, Day 12] First end-to-end local run documented
 
 ## Week 3 - search + hardening
-13. POST /api/search: query embedding + pgvector cosine top-k
+13. [done, Day 13] POST /api/search: query embedding + pgvector cosine top-k
 14. Search ranking tests (fixtures with known vectors)
 15. Title/tag filters + pagination on search
 16. Actuator health/metrics, embedding latency metric
