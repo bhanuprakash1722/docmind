@@ -12,16 +12,10 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn -B verify
-      - uses: docker/setup-buildx-action@v3
       - name: Build Docker images
+        # Assemble from the jars built above (Dockerfile.ci): no Maven inside Docker,
+        # so this step cannot trip Maven Central rate limits. The self-contained
+        # multi-stage Dockerfiles remain the local/compose path.
         run: |
-          # The GHA cache carries the Dockerfiles' /root/.m2 cache mount between runs,
-          # so the image builds stop hammering Maven Central (HTTP 429) on every push.
-          docker buildx build --load \
-            --cache-from type=gha,scope=docmind-images \
-            --cache-to type=gha,scope=docmind-images,mode=max \
-            -f api-service/Dockerfile -t docmind-api:ci .
-          docker buildx build --load \
-            --cache-from type=gha,scope=docmind-images \
-            --cache-to type=gha,scope=docmind-images,mode=max \
-            -f indexer-service/Dockerfile -t docmind-indexer:ci .
+          docker build -f api-service/Dockerfile.ci -t docmind-api:ci .
+          docker build -f indexer-service/Dockerfile.ci -t docmind-indexer:ci .

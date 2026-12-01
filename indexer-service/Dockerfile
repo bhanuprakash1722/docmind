@@ -7,8 +7,8 @@ WORKDIR /build
 COPY pom.xml ./
 COPY api-service ./api-service
 COPY indexer-service ./indexer-service
-# Cache the Maven repository across builds (buildx/GHA cache in CI, BuildKit locally)
-# so image builds do not re-download every dependency from Maven Central on each run.
+# Cache the Maven repository across repeat builds on the same machine (BuildKit
+# persists cache mounts locally). CI does not use this file; see Dockerfile.ci.
 RUN --mount=type=cache,id=m2-docmind,target=/root/.m2 mvn -B package -pl indexer-service -am -DskipTests
 
 FROM eclipse-temurin:17-jre

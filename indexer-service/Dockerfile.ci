@@ -1,0 +1,12 @@
+# CI-only image assembly: reuses the jar already built and tested by the workflow's
+# "Build and test" step, so the Docker step adds zero Maven Central traffic (a fresh
+# container build re-downloads every dependency and gets rate-limited, HTTP 429).
+# For a self-contained build from source - local use and docker compose - use Dockerfile.
+#
+# Build from the repository root after `mvn -B verify`:
+#   docker build -f indexer-service/Dockerfile.ci -t docmind-indexer .
+FROM eclipse-temurin:17-jre
+WORKDIR /app
+COPY indexer-service/target/indexer-service-0.1.0-SNAPSHOT.jar app.jar
+EXPOSE 8082
+ENTRYPOINT ["java", "-jar", "app.jar"]
