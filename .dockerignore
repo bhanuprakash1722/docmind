@@ -1,4 +1,12 @@
-**/target
+# Keep build artifacts out of the Docker context: the self-contained multi-stage
+# Dockerfiles compile their own jars inside the image.
+# Ignore only the CONTENTS of target/ (not the directory itself) so the exception
+# below can re-include the built jars: BuildKit cannot re-include a file whose
+# parent directory is excluded. The exception lets Dockerfile.ci COPY the jar
+# produced by the CI "Build and test" step. Side effect: local multi-stage builds
+# now send the jars in the build context (slower context upload, same result).
+**/target/**
+!**/target/*.jar
 .git
 .idea
 *.iml
