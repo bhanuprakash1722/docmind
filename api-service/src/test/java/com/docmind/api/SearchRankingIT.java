@@ -1,0 +1,155 @@
+package com.docmind.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+/**
+ * Ranking tests against a real PostgreSQL + pgvector, with fixture vectors whose cosine
+ * geometry is known exactly. Skipped by {@code mvn verify} (surefire only runs *Test);
+ * run on demand with:
+ *
+ * <pre>mvn -pl api-service -Dtest=SearchRankingIT test</pre>
+ *
+ * Expects PostgreSQL at jdbc:postgresql://localhost:5432/docmind (override with
+ * -Ddocmind.it.jdbc.url=..., docmind.it.jdbc.user, docmind.it.jdbc.password) and skips
+ * itself when the database is not reachable. The test runs in its own database,
+ * {@code docmind_it}, created on demand, so leftover development data cannot interfere;
+ * fixture rows are deleted afterwards.
+ */
+class SearchRankingIT {
+
+    private static final String URL =
+            System.getProperty("docmind.it.jdbc.url", "jdbc:postgresql://localhost:5432/docmind");
+    private static final String USER = System.getProperty("docmind.it.jdbc.user", "docmind");
+    private static final String PASSWORD = System.getProperty("docmind.it.jdbc.password", "docmind");
+
+    private static final UUID DOC_NEAR = UUID.fromString("00000000-0000-4000-8000-0000000000a1");
+    private static final UUID DOC_MID = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+    private static final UUID DOC_FAR = UUID.fromString("00000000-0000-4000-8000-0000000000c3");
+
+    private static JdbcTemplate jdbc;
+    private static SearchStore store;
+
+    /** Query vector: unit vector along dimension 0. */
+    private static float[] query() {
+        float[] v = new float[384];
+        v[0] = 1f;
+        return v;
+    }
+
+    /** unit * e[dim], a unit vector with the given leading components. */
+    private static float[] vector(float c0, float c1) {
+        float[] v = new float[384];
+        v[0] = c0;
+        v[1] = c1;
+        return v;
+    }
+
+    @BeforeAll
+    static void setUp() {
+        assumeTrue(postgresReachable(), "PostgreSQL not reachable at " + URL + " - skipping");
+        JdbcTemplate admin = new JdbcTemplate(new DriverManagerDataSource(URL, USER, PASSWORD));
+        if (Boolean.FALSE.equals(admin.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'docmind_it')",
+                Boolean.class))) {
+            admin.execute("CREATE DATABASE docmind_it");
+        }
+        String itUrl = URL.substring(0, URL.lastIndexOf('/') + 1) + "docmind_it";
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(itUrl, USER, PASSWORD));
+        store = new SearchStore(jdbc);
+
+        jdbc.execute("CREATE EXTENSION IF NOT EXISTS vector");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS documents ("
+                + "id UUID PRIMARY KEY, title VARCHAR(200) NOT NULL, "
+                + "body TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS chunks ("
+                + "id UUID PRIMARY KEY, document_id UUID NOT NULL, chunk_index INTEGER NOT NULL, "
+                + "content TEXT NOT NULL, embedding vector(384), "
+                + "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                + "UNIQUE (document_id, chunk_index))");
+
+        insertDocument(DOC_NEAR, "Near doc");
+        insertDocument(DOC_MID, "Mid doc");
+        insertDocument(DOC_FAR, "Far doc");
+        // Cosine with the query (e0): 1.0, 0.8, 0.0 - known before any database exists.
+        insertChunk(DOC_NEAR, 0, "identical direction", vector(1f, 0f));
+        insertChunk(DOC_MID, 0, "mostly aligned", vector(0.8f, 0.6f));
+        insertChunk(DOC_FAR, 0, "orthogonal", vector(0f, 1f));
+        // Same document, second chunk, orthogonal: tests ordering across chunk_index.
+        insertChunk(DOC_NEAR, 1, "orthogonal second chunk", vector(0f, 1f));
+        // Never embedded: must be excluded from results entirely.
+        jdbc.update("INSERT INTO chunks (id, document_id, chunk_index, content) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID(), DOC_FAR, 1, "not yet indexed");
+    }
+
+    @AfterAll
+    static void tearDown() {
+        if (jdbc != null) {
+            jdbc.update("DELETE FROM chunks WHERE document_id IN (?, ?, ?)", DOC_NEAR, DOC_MID, DOC_FAR);
+            jdbc.update("DELETE FROM documents WHERE id IN (?, ?, ?)", DOC_NEAR, DOC_MID, DOC_FAR);
+        }
+    }
+
+    @Test
+    void ranksByCosineSimilarityWithKnownFixtures() {
+        List<SearchHit> hits = store.findNearest(query(), 10);
+
+        assertEquals(4, hits.size(), "the un-embedded chunk must not appear");
+        assertEquals(new SearchHit(DOC_NEAR, "Near doc", 0, "identical direction", hits.get(0).score()),
+                hits.get(0));
+        assertEquals(DOC_MID, hits.get(1).documentId());
+        // The two orthogonal chunks tie at score 0.0; either order is correct.
+        assertEquals(Set.of("orthogonal", "orthogonal second chunk"),
+                Set.of(hits.get(2).content(), hits.get(3).content()));
+
+        assertEquals(1.0, hits.get(0).score(), 1e-4, "identical vector scores ~1.0");
+        assertEquals(0.8, hits.get(1).score(), 1e-4, "0.8*e0 + 0.6*e1 has cosine 0.8 with e0");
+        assertEquals(0.0, hits.get(2).score(), 1e-4, "orthogonal vectors score ~0.0");
+        assertEquals(0.0, hits.get(3).score(), 1e-4, "orthogonal vectors score ~0.0");
+        assertTrue(hits.get(0).score() > hits.get(1).score()
+                && hits.get(1).score() > hits.get(2).score(), "strictly decreasing scores");
+    }
+
+    @Test
+    void limitKeepsOnlyTheNearest() {
+        List<SearchHit> hits = store.findNearest(query(), 2);
+
+        assertEquals(2, hits.size());
+        assertEquals(DOC_NEAR, hits.get(0).documentId());
+        assertEquals(DOC_MID, hits.get(1).documentId());
+    }
+
+    private static void insertDocument(UUID id, String title) {
+        jdbc.update("INSERT INTO documents (id, title, body) VALUES (?, ?, ?) "
+                + "ON CONFLICT (id) DO NOTHING", id, title, "fixture body");
+    }
+
+    private static void insertChunk(UUID documentId, int chunkIndex, String content, float[] vector) {
+        jdbc.update("INSERT INTO chunks (id, document_id, chunk_index, content, embedding) "
+                        + "VALUES (?, ?, ?, ?, ?::vector) "
+                        + "ON CONFLICT (document_id, chunk_index) DO UPDATE SET embedding = EXCLUDED.embedding",
+                UUID.randomUUID(), documentId, chunkIndex, content, SearchStore.toVectorLiteral(vector));
+    }
+
+    private static boolean postgresReachable() {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("localhost", 5432), 500);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+}

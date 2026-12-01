@@ -50,4 +50,18 @@ class SearchServiceTest {
 
         verify(store).findNearest(vector, 20);
     }
+
+    @Test
+    void keepsTheStoreRankingWithoutResorting() {
+        // The store orders by cosine distance; the service must not re-sort by score.
+        float[] vector = new float[384];
+        when(embedder.embed("q")).thenReturn(vector);
+        List<SearchHit> storeOrder = List.of(
+                new SearchHit(UUID.randomUUID(), "best", 0, "a", 0.9),
+                new SearchHit(UUID.randomUUID(), "worst", 1, "b", -0.3),
+                new SearchHit(UUID.randomUUID(), "middle", 0, "c", 0.5));
+        when(store.findNearest(vector, 10)).thenReturn(storeOrder);
+
+        assertEquals(storeOrder, service.search(new SearchRequest("q", 10)));
+    }
 }
