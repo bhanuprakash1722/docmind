@@ -1,6 +1,7 @@
 package com.docmind.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -19,8 +20,9 @@ import org.springframework.jdbc.core.RowMapper;
 
 /**
  * Verifies the search SQL contract without a database: the pgvector cosine operator and
- * its parameters, the exclusion of un-embedded chunks, the limit binding, and the row
- * mapping. Actual ranking is covered against real pgvector by {@code SearchRankingIT}.
+ * its parameters, the exclusion of un-embedded chunks, the optional title/tag filters,
+ * pagination binding, and the row mapping. Actual ranking and filtering are covered
+ * against real pgvector by {@code SearchRankingIT}.
  */
 class SearchStoreSqlTest {
 
@@ -29,32 +31,79 @@ class SearchStoreSqlTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void findNearestIssuesCosineTopKQueryWithVectorLiteralAndLimit() {
-        when(jdbc.query(anyString(), any(RowMapper.class), any(), any(), any()))
+    void findNearestWithoutFiltersIssuesCosineTopKQueryWithPagination() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
-        store.findNearest(new float[] {0.5f, -1f, 0.25f}, 7);
+        store.findNearest(new float[] {0.5f, -1f, 0.25f}, 7, 0, null, List.of());
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), any(RowMapper.class),
-                eq("[0.5,-1.0,0.25]"), eq("[0.5,-1.0,0.25]"), eq(7));
+                eq("[0.5,-1.0,0.25]"), eq("[0.5,-1.0,0.25]"), eq(7), eq(0));
         String issued = sql.getValue();
         assertTrue(issued.contains("embedding <=> ?::vector"), "must rank by cosine distance");
         assertTrue(issued.contains("IS NOT NULL"), "must skip chunks without embeddings");
         assertTrue(issued.contains("ORDER BY c.embedding <=> ?::vector"), "nearest first");
-        assertTrue(issued.contains("LIMIT ?"), "limit must be a bound parameter");
+        assertTrue(issued.contains("LIMIT ? OFFSET ?"), "limit and offset must be bound parameters");
         assertTrue(issued.contains("JOIN documents"), "hits carry document titles");
+        assertFalse(issued.contains("LIKE"), "no title filter without a titleContains value");
+        assertFalse(issued.contains("document_tags"), "no tag filter without tags");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void titleFilterAddsEscapedCaseInsensitiveLike() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+
+        store.findNearest(new float[] {1f}, 5, 0, "kafka", List.of());
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class),
+                eq("[1.0]"), eq("%kafka%"), eq("[1.0]"), eq(5), eq(0));
+        String issued = sql.getValue();
+        assertTrue(issued.contains("LOWER(d.title) LIKE ?"), "title filter must be case-insensitive");
+        assertTrue(issued.contains("ESCAPE '\\'"), "wildcards in the filter must be escapable");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void tagFilterMatchesDocumentsCarryingAnyListedTag() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+
+        store.findNearest(new float[] {1f}, 5, 0, null, List.of("kafka", "ai"));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class),
+                eq("[1.0]"), eq("kafka"), eq("ai"), eq("[1.0]"), eq(5), eq(0));
+        String issued = sql.getValue();
+        assertTrue(issued.contains("EXISTS (SELECT 1 FROM document_tags t WHERE t.document_id = d.id"),
+                "tags live one row per document_tags entry");
+        assertTrue(issued.contains("t.tag IN (?, ?)"), "one bound parameter per tag, OR semantics");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void combinedFiltersAndOffsetBindInOrder() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+
+        store.findNearest(new float[] {1f}, 10, 40, "notes", List.of("ai"));
+
+        verify(jdbc).query(anyString(), any(RowMapper.class),
+                eq("[1.0]"), eq("%notes%"), eq("ai"), eq("[1.0]"), eq(10), eq(40));
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void rowMapperBuildsSearchHitFromColumns() throws Exception {
-        when(jdbc.query(anyString(), any(RowMapper.class), any(), any(), any()))
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
-        store.findNearest(new float[] {1f}, 1);
+        store.findNearest(new float[] {1f}, 1, 0, null, List.of());
 
         ArgumentCaptor<RowMapper<SearchHit>> mapper = ArgumentCaptor.forClass(RowMapper.class);
-        verify(jdbc).query(anyString(), mapper.capture(), any(), any(), any());
+        verify(jdbc).query(anyString(), mapper.capture(), any(Object[].class));
 
         UUID documentId = UUID.randomUUID();
         ResultSet rs = mock(ResultSet.class);

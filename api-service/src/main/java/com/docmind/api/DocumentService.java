@@ -17,7 +17,7 @@ public class DocumentService {
     }
 
     public DocumentResponse create(DocumentRequest request) {
-        Document document = repository.save(new Document(request.title(), request.body()));
+        Document document = repository.save(new Document(request.title(), request.body(), request.tags()));
         eventProducer.publishDocumentCreated(document);
         return DocumentResponse.from(document);
     }
@@ -33,7 +33,7 @@ public class DocumentService {
     @Transactional
     public DocumentResponse update(UUID id, DocumentRequest request) {
         Document document = find(id);
-        document.update(request.title(), request.body());
+        document.update(request.title(), request.body(), request.tags());
         return DocumentResponse.from(repository.save(document));
     }
 

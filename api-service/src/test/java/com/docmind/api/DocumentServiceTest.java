@@ -54,6 +54,26 @@ class DocumentServiceTest {
     }
 
     @Test
+    void createStoresNormalizedTags() {
+        when(repository.save(any(Document.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DocumentResponse response = service.create(
+                new DocumentRequest("Kafka notes", "body", List.of(" AI ", "Kafka", "ai")));
+
+        assertEquals(List.of("ai", "kafka"), response.tags(),
+                "tags are trimmed, lowercased and de-duplicated, first-seen order");
+    }
+
+    @Test
+    void createWithoutTagsStoresNone() {
+        when(repository.save(any(Document.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DocumentResponse response = service.create(new DocumentRequest("t", "b"));
+
+        assertEquals(List.of(), response.tags());
+    }
+
+    @Test
     void listReturnsAllDocuments() {
         when(repository.findAll()).thenReturn(List.of(new Document("a", "one"), new Document("b", "two")));
 
@@ -92,6 +112,18 @@ class DocumentServiceTest {
 
         assertEquals("new", response.title());
         assertEquals("new body", response.body());
+    }
+
+    @Test
+    void updateReplacesTags() {
+        Document stored = new Document("old", "old body", List.of("stale"));
+        when(repository.findById(stored.getId())).thenReturn(Optional.of(stored));
+        when(repository.save(any(Document.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DocumentResponse response = service.update(stored.getId(),
+                new DocumentRequest("new", "new body", List.of(" Fresh ")));
+
+        assertEquals(List.of("fresh"), response.tags());
     }
 
     @Test

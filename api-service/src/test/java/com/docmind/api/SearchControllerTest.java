@@ -62,6 +62,56 @@ class SearchControllerTest {
     }
 
     @Test
+    void acceptsFiltersAndPagination() throws Exception {
+        when(service.search(any(SearchRequest.class))).thenReturn(List.of());
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"limit\":10,\"offset\":40,"
+                                + "\"titleContains\":\"kafka\",\"tags\":[\"ai\"]}"))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<SearchRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(SearchRequest.class);
+        org.mockito.Mockito.verify(service).search(captor.capture());
+        SearchRequest bound = captor.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals(10, bound.limit());
+        org.junit.jupiter.api.Assertions.assertEquals(40, bound.offset());
+        org.junit.jupiter.api.Assertions.assertEquals("kafka", bound.titleContains());
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("ai"), bound.tags());
+    }
+
+    @Test
+    void negativeOffsetIsRejected() throws Exception {
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"offset\":-1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.offset").exists());
+    }
+
+    @Test
+    void tooManyTagFiltersAreRejected() throws Exception {
+        String tags = java.util.stream.IntStream.range(0, 21)
+                .mapToObj(i -> "\"tag" + i + "\"")
+                .reduce((a, b) -> a + "," + b).orElseThrow();
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"tags\":[" + tags + "]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.tags").exists());
+    }
+
+    @Test
+    void blankTagFilterIsRejected() throws Exception {
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"tags\":[\"  \"]}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void limitOutOfRangeIsRejected() throws Exception {
         mockMvc.perform(post("/api/search")
                         .contentType(MediaType.APPLICATION_JSON)

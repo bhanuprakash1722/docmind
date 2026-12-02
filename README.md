@@ -9,6 +9,8 @@ Two Spring Boot services:
 
 ## Status
 
+Day 15: search filters and pagination. Documents carry user-assigned tags (up to 20 per document, 50 chars each, trimmed/lowercased/de-duplicated on save, stored one row per tag in `document_tags`) accepted and returned by the documents API. `POST /api/search` takes optional `titleContains` (case-insensitive substring on the document title; LIKE wildcards in the filter match literally), `tags` (a document qualifies when it carries at least one of the listed tags) and `offset`, which with `limit` pages through the ranking. Covered by SQL-contract unit tests plus new `SearchRankingIT` cases that verify title filtering, tag filtering and offset pagination against real pgvector (6 tests). 115 tests in `mvn verify`.
+
 Day 14: document CRUD with validation and uniform API errors, a sentence-aware text chunker, the pgvector chunks schema with an idempotent chunk store, Docker images built in CI, the `Embedder` abstraction with two implementations (a deterministic hashing embedder for tests and local development, and `DjlEmbedder`, a real local model - sentence-transformers/all-MiniLM-L6-v2 on ONNX Runtime via DJL, mean pooling, L2-normalized, 384 dimensions), and the event pipeline: creating a document publishes a JSON `DocumentCreatedEvent` to the `docmind.document-created` Kafka topic (declared by both services, keyed by document id; a broker outage is logged but never fails the request). The indexer-service consumes that event, chunks the body, embeds each chunk and stores the vectors in pgvector; chunk ids are derived from document id and index, so redelivered events do not duplicate rows. Semantic search is live: `POST /api/search` embeds the query with the same local model and asks pgvector for the nearest chunk embeddings by cosine distance, returning ranked hits with document titles, chunk content and similarity scores. Verified end to end against real PostgreSQL/pgvector and Kafka with the real model: the query "how do consumers read events?" ranks the Kafka note first (score 0.39 vs 0.11 for the next), and "why is my bread dense" finds the sourdough note (0.29) with no keyword overlap to speak of (see `docs/end-to-end-run.md` for the pipeline walkthrough). The Kafka path is covered by an EmbeddedKafka integration test, search ranking by two layers of tests - SQL-contract unit tests in `mvn verify`, and `SearchRankingIT` against real pgvector with fixture vectors of known cosine geometry (`mvn -pl api-service -Dtest=SearchRankingIT test`; it creates its own `docmind_it` database and skips itself when no PostgreSQL is reachable) - and the model by an opt-in integration test (`mvn -pl indexer-service -Dtest=DjlEmbedderIT test`); it downloads ~90 MB on first run and caches under `~/.djl.ai`.
 
 ## Stack
@@ -38,11 +40,16 @@ docker compose up --build             # postgres, kafka, api-service (8081), ind
 ```bash
 curl -X POST localhost:8081/api/documents \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Kafka notes","body":"Kafka is a distributed event log. Producers write records to topics and consumers read them at their own pace."}'
+  -d '{"title":"Kafka notes","body":"Kafka is a distributed event log. Producers write records to topics and consumers read them at their own pace.","tags":["kafka","ai"]}'
 
 curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","limit":5}'
+
+# narrowed by filters and paged:
+curl -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?","limit":5,"offset":5,"titleContains":"notes","tags":["kafka"]}'
 ```
 
 ## Layout

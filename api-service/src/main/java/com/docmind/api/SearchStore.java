@@ -1,17 +1,33 @@
 package com.docmind.api;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 /**
  * Runs the semantic search query against pgvector: cosine distance ({@code <=>}) over
  * stored chunk embeddings, joined back to documents for titles. Chunks without an
  * embedding yet (created, not yet indexed) are excluded rather than ranked.
+ *
+ * <p>Optional filters narrow the candidate set before ranking: a case-insensitive
+ * substring match on the document title (LIKE wildcards in the filter are escaped so
+ * they match literally), and a tag match - a document qualifies when it carries at
+ * least one of the given tags, one lowercase row per tag in document_tags.
+ * {@code limit}/{@code offset} page through the ranking.
  */
 @Repository
 public class SearchStore {
+
+    private static final RowMapper<SearchHit> HIT_MAPPER = (rs, rowNum) -> new SearchHit(
+            rs.getObject("document_id", UUID.class),
+            rs.getString("title"),
+            rs.getInt("chunk_index"),
+            rs.getString("content"),
+            rs.getDouble("score"));
 
     private final JdbcTemplate jdbc;
 
@@ -19,22 +35,36 @@ public class SearchStore {
         this.jdbc = jdbc;
     }
 
-    public List<SearchHit> findNearest(float[] queryVector, int limit) {
+    /**
+     * {@code titleContains} and {@code tags} must already be normalized by the caller
+     * (trimmed, lowercased); null/empty means no filter.
+     */
+    public List<SearchHit> findNearest(float[] queryVector, int limit, int offset,
+            String titleContains, List<String> tags) {
         String literal = toVectorLiteral(queryVector);
-        return jdbc.query(
+        StringBuilder sql = new StringBuilder(
                 "SELECT c.document_id, d.title, c.chunk_index, c.content, "
                         + "1 - (c.embedding <=> ?::vector) AS score "
                         + "FROM chunks c JOIN documents d ON d.id = c.document_id "
-                        + "WHERE c.embedding IS NOT NULL "
-                        + "ORDER BY c.embedding <=> ?::vector "
-                        + "LIMIT ?",
-                (rs, rowNum) -> new SearchHit(
-                        rs.getObject("document_id", UUID.class),
-                        rs.getString("title"),
-                        rs.getInt("chunk_index"),
-                        rs.getString("content"),
-                        rs.getDouble("score")),
-                literal, literal, limit);
+                        + "WHERE c.embedding IS NOT NULL ");
+        List<Object> params = new ArrayList<>();
+        params.add(literal);
+        if (titleContains != null) {
+            sql.append("AND LOWER(d.title) LIKE ? ESCAPE '\\' ");
+            params.add("%" + escapeLike(titleContains) + "%");
+        }
+        if (tags != null && !tags.isEmpty()) {
+            sql.append("AND EXISTS (SELECT 1 FROM document_tags t "
+                            + "WHERE t.document_id = d.id AND t.tag IN (")
+                    .append(String.join(", ", Collections.nCopies(tags.size(), "?")))
+                    .append(")) ");
+            params.addAll(tags);
+        }
+        sql.append("ORDER BY c.embedding <=> ?::vector LIMIT ? OFFSET ?");
+        params.add(literal);
+        params.add(limit);
+        params.add(offset);
+        return jdbc.query(sql.toString(), HIT_MAPPER, params.toArray());
     }
 
     /** pgvector text format, e.g. [0.1,0.2,0.3]. */
@@ -47,5 +77,18 @@ public class SearchStore {
             sb.append(vector[i]);
         }
         return sb.append(']').toString();
+    }
+
+    /** Escapes LIKE wildcards and the escape character itself (used with ESCAPE '\'). */
+    static String escapeLike(String value) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '\\' || ch == '%' || ch == '_') {
+                sb.append('\\');
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
     }
 }

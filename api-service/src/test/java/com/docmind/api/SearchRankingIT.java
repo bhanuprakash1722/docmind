@@ -80,6 +80,8 @@ class SearchRankingIT {
                 + "content TEXT NOT NULL, embedding vector(384), "
                 + "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
                 + "UNIQUE (document_id, chunk_index))");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS document_tags ("
+                + "document_id UUID NOT NULL, tag VARCHAR(50) NOT NULL)");
 
         insertDocument(DOC_NEAR, "Near doc");
         insertDocument(DOC_MID, "Mid doc");
@@ -93,19 +95,25 @@ class SearchRankingIT {
         // Never embedded: must be excluded from results entirely.
         jdbc.update("INSERT INTO chunks (id, document_id, chunk_index, content) VALUES (?, ?, ?, ?)",
                 UUID.randomUUID(), DOC_FAR, 1, "not yet indexed");
+        // Tags as the application stores them: one lowercase row per tag.
+        jdbc.update("DELETE FROM document_tags WHERE document_id IN (?, ?, ?)", DOC_NEAR, DOC_MID, DOC_FAR);
+        insertTag(DOC_NEAR, "kafka");
+        insertTag(DOC_NEAR, "ai");
+        insertTag(DOC_MID, "ai");
     }
 
     @AfterAll
     static void tearDown() {
         if (jdbc != null) {
             jdbc.update("DELETE FROM chunks WHERE document_id IN (?, ?, ?)", DOC_NEAR, DOC_MID, DOC_FAR);
+            jdbc.update("DELETE FROM document_tags WHERE document_id IN (?, ?, ?)", DOC_NEAR, DOC_MID, DOC_FAR);
             jdbc.update("DELETE FROM documents WHERE id IN (?, ?, ?)", DOC_NEAR, DOC_MID, DOC_FAR);
         }
     }
 
     @Test
     void ranksByCosineSimilarityWithKnownFixtures() {
-        List<SearchHit> hits = store.findNearest(query(), 10);
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of());
 
         assertEquals(4, hits.size(), "the un-embedded chunk must not appear");
         assertEquals(new SearchHit(DOC_NEAR, "Near doc", 0, "identical direction", hits.get(0).score()),
@@ -125,11 +133,49 @@ class SearchRankingIT {
 
     @Test
     void limitKeepsOnlyTheNearest() {
-        List<SearchHit> hits = store.findNearest(query(), 2);
+        List<SearchHit> hits = store.findNearest(query(), 2, 0, null, List.of());
 
         assertEquals(2, hits.size());
         assertEquals(DOC_NEAR, hits.get(0).documentId());
         assertEquals(DOC_MID, hits.get(1).documentId());
+    }
+
+    @Test
+    void titleFilterNarrowsToMatchingDocuments() {
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, "near", List.of());
+
+        assertEquals(2, hits.size(), "only the two chunks of 'Near doc' qualify");
+        assertTrue(hits.stream().allMatch(hit -> hit.documentId().equals(DOC_NEAR)));
+        assertTrue(hits.stream().allMatch(hit -> hit.title().equals("Near doc")));
+    }
+
+    @Test
+    void tagFilterMatchesDocumentsCarryingAnyListedTag() {
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of("kafka", "nonexistent"));
+
+        assertEquals(2, hits.size(), "only DOC_NEAR carries the kafka tag");
+        assertTrue(hits.stream().allMatch(hit -> hit.documentId().equals(DOC_NEAR)));
+    }
+
+    @Test
+    void tagFilterWithSharedTagSpansDocuments() {
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of("ai"));
+
+        assertEquals(3, hits.size(), "DOC_NEAR (2 chunks) and DOC_MID (1 chunk) carry the ai tag");
+        assertTrue(hits.stream().allMatch(
+                hit -> hit.documentId().equals(DOC_NEAR) || hit.documentId().equals(DOC_MID)));
+    }
+
+    @Test
+    void offsetPagesThroughTheRanking() {
+        List<SearchHit> page = store.findNearest(query(), 2, 1, null, List.of());
+
+        assertEquals(2, page.size());
+        assertEquals(DOC_MID, page.get(0).documentId(), "offset 1 skips the nearest hit");
+        assertTrue(Set.of("orthogonal", "orthogonal second chunk").contains(page.get(1).content()));
+
+        assertTrue(store.findNearest(query(), 10, 100, null, List.of()).isEmpty(),
+                "an offset past the end returns nothing");
     }
 
     private static void insertDocument(UUID id, String title) {
@@ -142,6 +188,10 @@ class SearchRankingIT {
                         + "VALUES (?, ?, ?, ?, ?::vector) "
                         + "ON CONFLICT (document_id, chunk_index) DO UPDATE SET embedding = EXCLUDED.embedding",
                 UUID.randomUUID(), documentId, chunkIndex, content, SearchStore.toVectorLiteral(vector));
+    }
+
+    private static void insertTag(UUID documentId, String tag) {
+        jdbc.update("INSERT INTO document_tags (document_id, tag) VALUES (?, ?)", documentId, tag);
     }
 
     private static boolean postgresReachable() {

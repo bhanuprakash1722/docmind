@@ -21,7 +21,7 @@ One meaningful step per day.
 ## Week 3 - search + hardening
 13. [done, Day 13] POST /api/search: query embedding + pgvector cosine top-k
 14. [done, Day 14] Search ranking tests (fixtures with known vectors)
-15. Title/tag filters + pagination on search
+15. [done, Day 15] Title/tag filters + pagination on search
 16. Actuator health/metrics, embedding latency metric
 17. Second AI feature: extractive keyword tagging of chunks
 18. Architecture diagram + README polish

@@ -5,7 +5,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Semantic search: embeds the query with the same model the indexer used for the
- * chunks, then asks pgvector for the nearest chunk embeddings by cosine distance.
+ * chunks, then asks pgvector for the nearest chunk embeddings by cosine distance,
+ * optionally narrowed by title/tag filters and paged with limit/offset.
  */
 @Service
 public class SearchService {
@@ -20,6 +21,7 @@ public class SearchService {
 
     public List<SearchHit> search(SearchRequest request) {
         float[] queryVector = embedder.embed(request.query());
-        return store.findNearest(queryVector, request.limitOrDefault());
+        return store.findNearest(queryVector, request.limitOrDefault(), request.offsetOrDefault(),
+                request.titleContainsOrNull(), request.tagsOrEmpty());
     }
 }

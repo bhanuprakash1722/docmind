@@ -106,6 +106,43 @@ class DocumentControllerTest {
     }
 
     @Test
+    void createWithTagsReturnsThem() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(service.create(any(DocumentRequest.class)))
+                .thenReturn(new DocumentResponse(id, "Kafka notes", "body", List.of("kafka"), FIXED_TIME));
+
+        mockMvc.perform(post("/api/documents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Kafka notes\",\"body\":\"body\",\"tags\":[\"Kafka\"]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tags[0]").value("kafka"));
+    }
+
+    @Test
+    void createRejectsOversizedTag() throws Exception {
+        String oversizedTag = "x".repeat(51);
+
+        mockMvc.perform(post("/api/documents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"t\",\"body\":\"b\",\"tags\":[\"" + oversizedTag + "\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("validation_failed"));
+    }
+
+    @Test
+    void createRejectsTooManyTags() throws Exception {
+        String tags = java.util.stream.IntStream.range(0, 21)
+                .mapToObj(i -> "\"tag" + i + "\"")
+                .reduce((a, b) -> a + "," + b).orElseThrow();
+
+        mockMvc.perform(post("/api/documents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"t\",\"body\":\"b\",\"tags\":[" + tags + "]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.tags").exists());
+    }
+
+    @Test
     void createRejectsBlankTitle() throws Exception {
         mockMvc.perform(post("/api/documents")
                         .contentType(MediaType.APPLICATION_JSON)
