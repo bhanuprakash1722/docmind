@@ -18,6 +18,14 @@ spring:
         spring.json.trusted.packages: com.docmind.indexer
 server:
   port: 8082
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
 docmind:
   embedder: djl
   topics:
