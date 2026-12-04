@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 public class IndexingService {
 
     private final TextChunker chunker = new TextChunker();
+    private final KeywordExtractor keywordExtractor = new KeywordExtractor();
     private final ChunkStore store;
     private final Embedder embedder;
 
@@ -35,6 +36,8 @@ public class IndexingService {
         store.saveAll(records);
         List<float[]> vectors = embedder.embedAll(records.stream().map(ChunkRecord::content).toList());
         store.saveEmbeddings(records, vectors);
+        store.saveKeywords(records,
+                records.stream().map(r -> keywordExtractor.extract(r.content())).toList());
         return records.size();
     }
 

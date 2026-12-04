@@ -57,6 +57,35 @@ public class ChunkStore {
                 });
     }
 
+    /**
+     * Writes extractive keywords for already-saved chunks (same order and size as
+     * {@code chunks}). Keywords are ASCII alphanumeric (see KeywordExtractor), so the
+     * Postgres array literal needs no quoting.
+     */
+    public void saveKeywords(List<ChunkRecord> chunks, List<List<String>> keywords) {
+        if (chunks.size() != keywords.size()) {
+            throw new IllegalArgumentException(
+                    "chunks and keywords differ in size: " + chunks.size() + " vs " + keywords.size());
+        }
+        if (chunks.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate(
+                "UPDATE chunks SET keywords = ?::text[] WHERE document_id = ? AND chunk_index = ?",
+                java.util.stream.IntStream.range(0, chunks.size()).boxed().toList(),
+                chunks.size(),
+                (ps, i) -> {
+                    ps.setString(1, toArrayLiteral(keywords.get(i)));
+                    ps.setObject(2, chunks.get(i).documentId());
+                    ps.setInt(3, chunks.get(i).chunkIndex());
+                });
+    }
+
+    /** Postgres text-array literal, e.g. {kafka,offsets}; empty list gives {}. */
+    static String toArrayLiteral(List<String> values) {
+        return "{" + String.join(",", values) + "}";
+    }
+
     /** pgvector text format, e.g. [0.1,0.2,0.3]. */
     static String toVectorLiteral(float[] vector) {
         StringBuilder sb = new StringBuilder("[");

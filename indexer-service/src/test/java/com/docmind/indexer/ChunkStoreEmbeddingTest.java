@@ -30,4 +30,24 @@ class ChunkStoreEmbeddingTest {
         new ChunkStore(jdbc).saveEmbeddings(List.of(), List.of());
         verifyNoInteractions(jdbc);
     }
+
+    @Test
+    void arrayLiteralUsesPostgresFormat() {
+        assertEquals("{kafka,offsets}", ChunkStore.toArrayLiteral(List.of("kafka", "offsets")));
+        assertEquals("{}", ChunkStore.toArrayLiteral(List.of()));
+    }
+
+    @Test
+    void mismatchedKeywordSizesAreRejected() {
+        ChunkStore store = new ChunkStore(mock(JdbcTemplate.class));
+        ChunkRecord chunk = new ChunkRecord(UUID.randomUUID(), UUID.randomUUID(), 0, "c");
+        assertThrows(IllegalArgumentException.class, () -> store.saveKeywords(List.of(chunk), List.of()));
+    }
+
+    @Test
+    void emptyKeywordInputSkipsDatabase() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        new ChunkStore(jdbc).saveKeywords(List.of(), List.of());
+        verifyNoInteractions(jdbc);
+    }
 }

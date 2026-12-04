@@ -70,4 +70,17 @@ class IndexingServiceTest {
         assertTrue(!IndexingService.chunkId(id, 0).equals(IndexingService.chunkId(id, 1)));
         verify(store, never()).saveAll(any());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void storesKeywordsPerChunkInOrder() {
+        UUID id = UUID.randomUUID();
+
+        int count = service.index(event(id, "Kafka consumers read Kafka records. ".repeat(40)));
+
+        ArgumentCaptor<List<List<String>>> keywords = ArgumentCaptor.forClass(List.class);
+        verify(store).saveKeywords(any(), keywords.capture());
+        assertEquals(count, keywords.getValue().size());
+        assertEquals("kafka", keywords.getValue().get(0).get(0));
+    }
 }

@@ -13,3 +13,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 
 CREATE INDEX IF NOT EXISTS chunks_document_id_idx ON chunks (document_id);
+
+-- Extractive keyword tags per chunk, written by the indexer (Day 17). The ALTER upgrades
+-- databases created before this column existed.
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS keywords TEXT[] NOT NULL DEFAULT '{}';
