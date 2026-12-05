@@ -9,6 +9,8 @@ Two Spring Boot services:
 
 ## Status
 
+Day 18: architecture diagram. `docs/architecture.md` now has a Mermaid diagram (rendered by GitHub) of the document, indexing and search flows, and its notes were corrected to match the code: the indexer-service, not the api-service, chunks, embeds and tags. No code changed; the roadmap is complete.
+
 Day 17: extractive keyword tagging. After embedding a document's chunks, the indexer-service runs a `KeywordExtractor` over each chunk (lowercased words of 3+ characters, English stopwords removed, ranked by frequency with ties in first-occurrence order, top 5, no model involved) and stores them in a new `chunks.keywords` text-array column (`db/init.sql` adds it with `ADD COLUMN IF NOT EXISTS`, so existing databases upgrade by re-running that statement). Covered by unit tests of the extractor, the array-literal/size checks in `ChunkStore`, and the indexing flow with a mocked store; the new UPDATE statement has not yet been exercised against a live PostgreSQL, and keywords are not yet returned by the search API. 131 tests in `mvn verify`.
 
 Day 16: observability. Both services expose Spring Boot Actuator health and metrics (`/actuator/health`, `/actuator/metrics`; the indexer gained a web layer for this, so its 8082 port now serves something). Every embedding computation is timed: a `TimedEmbedder` decorator wraps the chosen embedder in both services and records one sample per call (or per batch) under the `docmind.embedding.latency` metric. Verified live on api-service: health reports PostgreSQL up, and one `POST /api/search` moved the metric to count 1. 125 tests in `mvn verify`.
@@ -65,7 +67,7 @@ curl localhost:8081/actuator/metrics/docmind.embedding.latency
 ```
 api-service/        REST API, chunking, search queries
 indexer-service/    Kafka consumer + local embedding inference
-docs/architecture.md, docs/end-to-end-run.md
+docs/architecture.md (diagram), docs/end-to-end-run.md
 .github/workflows/  CI: build + test on every push
 ```
 

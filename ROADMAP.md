@@ -24,4 +24,4 @@ One meaningful step per day.
 15. [done, Day 15] Title/tag filters + pagination on search
 16. [done, Day 16] Actuator health/metrics, embedding latency metric
 17. [done, Day 17] Second AI feature: extractive keyword tagging of chunks
-18. Architecture diagram + README polish
+18. [done, Day 18] Architecture diagram + README polish
