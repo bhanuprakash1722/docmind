@@ -42,6 +42,28 @@ class SearchControllerTest {
     }
 
     @Test
+    void hybridFlagIsBoundAndHitsCarryKeywordsAndComponentScores() throws Exception {
+        UUID docId = UUID.randomUUID();
+        when(service.search(any(SearchRequest.class))).thenReturn(List.of(
+                new SearchHit(docId, "Kafka notes", 0, "consumers read events",
+                        List.of("consumers", "events"), 0.8, 0.6, 1.0)));
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"how do consumers read events\",\"hybrid\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].keywords[0]").value("consumers"))
+                .andExpect(jsonPath("$[0].score").value(0.8))
+                .andExpect(jsonPath("$[0].vectorScore").value(0.6))
+                .andExpect(jsonPath("$[0].lexicalScore").value(1.0));
+
+        org.mockito.ArgumentCaptor<SearchRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(SearchRequest.class);
+        org.mockito.Mockito.verify(service).search(captor.capture());
+        org.junit.jupiter.api.Assertions.assertTrue(captor.getValue().hybridOrDefault());
+    }
+
+    @Test
     void limitIsOptional() throws Exception {
         when(service.search(any(SearchRequest.class))).thenReturn(List.of());
 

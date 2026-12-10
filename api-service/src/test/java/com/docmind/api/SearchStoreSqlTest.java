@@ -46,6 +46,7 @@ class SearchStoreSqlTest {
         assertTrue(issued.contains("ORDER BY c.embedding <=> ?::vector"), "nearest first");
         assertTrue(issued.contains("LIMIT ? OFFSET ?"), "limit and offset must be bound parameters");
         assertTrue(issued.contains("JOIN documents"), "hits carry document titles");
+        assertTrue(issued.contains("c.keywords"), "hits carry the chunk's keyword tags");
         assertFalse(issued.contains("LIKE"), "no title filter without a titleContains value");
         assertFalse(issued.contains("document_tags"), "no tag filter without tags");
     }
@@ -112,8 +113,33 @@ class SearchStoreSqlTest {
         when(rs.getInt("chunk_index")).thenReturn(2);
         when(rs.getString("content")).thenReturn("consumer groups track offsets");
         when(rs.getDouble("score")).thenReturn(0.42);
+        java.sql.Array keywords = mock(java.sql.Array.class);
+        when(keywords.getArray()).thenReturn(new String[] {"consumers", "offsets"});
+        when(rs.getArray("keywords")).thenReturn(keywords);
 
-        assertEquals(new SearchHit(documentId, "Kafka notes", 2, "consumer groups track offsets", 0.42),
+        assertEquals(new SearchHit(documentId, "Kafka notes", 2, "consumer groups track offsets",
+                        List.of("consumers", "offsets"), 0.42, 0.42, 0.0),
                 mapper.getValue().mapRow(rs, 0));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rowMapperTreatsAMissingKeywordsArrayAsEmpty() throws Exception {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+        store.findNearest(new float[] {1f}, 1, 0, null, List.of());
+
+        ArgumentCaptor<RowMapper<SearchHit>> mapper = ArgumentCaptor.forClass(RowMapper.class);
+        verify(jdbc).query(anyString(), mapper.capture(), any(Object[].class));
+
+        UUID documentId = UUID.randomUUID();
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getObject("document_id", UUID.class)).thenReturn(documentId);
+        when(rs.getString("title")).thenReturn("Unindexed");
+        when(rs.getInt("chunk_index")).thenReturn(0);
+        when(rs.getString("content")).thenReturn("text");
+        when(rs.getDouble("score")).thenReturn(0.1);
+
+        assertEquals(List.of(), mapper.getValue().mapRow(rs, 0).keywords());
     }
 }

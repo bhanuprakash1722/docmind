@@ -75,4 +75,74 @@ class SearchServiceTest {
 
         assertEquals(storeOrder, service.search(new SearchRequest("q", 10)));
     }
+
+    @Test
+    void hybridPullsAnOversampledVectorWindowAndReranksByTheBlend() {
+        float[] vector = new float[384];
+        when(embedder.embed("how do consumers read events")).thenReturn(vector);
+        UUID vectorBest = UUID.randomUUID();
+        UUID lexicalBest = UUID.randomUUID();
+        when(store.findNearest(vector, 8, 0, null, List.of())).thenReturn(List.of(
+                new SearchHit(vectorBest, "Bread notes", 0, "starter hydration crumb", 0.9),
+                new SearchHit(lexicalBest, "Kafka notes", 0, "consumers read events at their pace",
+                        0.6)));
+        SearchRequest request = new SearchRequest("how do consumers read events", 2, null, null,
+                null, true);
+
+        List<SearchHit> hits = service.search(request);
+
+        assertEquals(2, hits.size());
+        assertEquals(lexicalBest, hits.get(0).documentId(),
+                "a chunk using the query's own words outranks a closer vector with no overlap");
+        assertEquals(0.8, hits.get(0).score(), 1e-9, "0.5 * 0.6 cosine + 0.5 * 1.0 lexical");
+        assertEquals(1.0, hits.get(0).lexicalScore(), 1e-9);
+        assertEquals(0.6, hits.get(0).vectorScore(), 1e-9);
+        assertEquals(0.45, hits.get(1).score(), 1e-9, "0.5 * 0.9 cosine + 0.5 * 0.0 lexical");
+        assertEquals(0.0, hits.get(1).lexicalScore(), 1e-9);
+    }
+
+    @Test
+    void hybridAppliesTheOffsetAfterReranking() {
+        float[] vector = new float[384];
+        when(embedder.embed("kafka offsets")).thenReturn(vector);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        when(store.findNearest(vector, 8, 0, null, List.of())).thenReturn(List.of(
+                new SearchHit(second, "Second", 0, "kafka offsets", 0.5),
+                new SearchHit(first, "First", 0, "unrelated body", 0.9)));
+        SearchRequest request = new SearchRequest("kafka offsets", 1, 1, null, null, true);
+
+        List<SearchHit> hits = service.search(request);
+
+        assertEquals(1, hits.size());
+        assertEquals(first, hits.get(0).documentId(),
+                "page 2 of the hybrid ranking, not of the vector ranking");
+    }
+
+    @Test
+    void hybridCapsTheCandidateWindowForDeepOffsets() {
+        float[] vector = new float[384];
+        when(embedder.embed("q")).thenReturn(vector);
+
+        service.search(new SearchRequest("q", 50, 100_000, null, null, true));
+
+        verify(store).findNearest(vector, SearchService.MAX_CANDIDATES, 0, null, List.of());
+    }
+
+    @Test
+    void hybridLeavesTheVectorOrderAloneWhenTheQueryHasNoContentWords() {
+        float[] vector = new float[384];
+        when(embedder.embed("how do i do it")).thenReturn(vector);
+        UUID best = UUID.randomUUID();
+        UUID worse = UUID.randomUUID();
+        when(store.findNearest(vector, 4, 0, null, List.of())).thenReturn(List.of(
+                new SearchHit(best, "A", 0, "anything at all", 0.9),
+                new SearchHit(worse, "B", 0, "something else", 0.2)));
+
+        List<SearchHit> hits = service.search(new SearchRequest("how do i do it", 1, null, null,
+                null, true));
+
+        assertEquals(best, hits.get(0).documentId());
+        assertEquals(0.45, hits.get(0).score(), 1e-9, "no terms means the blend is half the cosine");
+    }
 }

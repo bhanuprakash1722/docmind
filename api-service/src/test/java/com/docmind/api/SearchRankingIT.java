@@ -82,6 +82,8 @@ class SearchRankingIT {
                 + "UNIQUE (document_id, chunk_index))");
         jdbc.execute("CREATE TABLE IF NOT EXISTS document_tags ("
                 + "document_id UUID NOT NULL, tag VARCHAR(50) NOT NULL)");
+        // Same upgrade path as db/init.sql: databases created before Day 17 gain the column.
+        jdbc.execute("ALTER TABLE chunks ADD COLUMN IF NOT EXISTS keywords TEXT[] NOT NULL DEFAULT '{}'");
 
         insertDocument(DOC_NEAR, "Near doc");
         insertDocument(DOC_MID, "Mid doc");
@@ -100,6 +102,9 @@ class SearchRankingIT {
         insertTag(DOC_NEAR, "kafka");
         insertTag(DOC_NEAR, "ai");
         insertTag(DOC_MID, "ai");
+        // Keyword tags as the indexer stores them (Day 17); hybrid reranking reads them.
+        jdbc.update("UPDATE chunks SET keywords = ?::text[] WHERE document_id = ? AND chunk_index = 0",
+                "{orthogonal}", DOC_FAR);
     }
 
     @AfterAll
@@ -176,6 +181,48 @@ class SearchRankingIT {
 
         assertTrue(store.findNearest(query(), 10, 100, null, List.of()).isEmpty(),
                 "an offset past the end returns nothing");
+    }
+
+    @Test
+    void hybridRerankingLiftsTheLexicalMatchesAboveTheCloserVector() {
+        SearchService service = new SearchService(fixedQueryEmbedder(), store);
+        // Query terms after stopword removal: [orthogonal], which two chunks use word for word.
+        String query = "orthogonal";
+
+        List<SearchHit> semantic = service.search(new SearchRequest(query, 10));
+        assertEquals(DOC_MID, semantic.get(1).documentId(),
+                "vector order alone puts the 0.8 cosine chunk second");
+
+        List<SearchHit> hybrid = service.search(
+                new SearchRequest(query, 10, null, null, null, true));
+
+        assertEquals(4, hybrid.size(), "the candidate window covers every embedded chunk");
+        assertEquals(DOC_NEAR, hybrid.get(0).documentId(), "the exact vector match still leads");
+        assertEquals(DOC_MID, hybrid.get(3).documentId(),
+                "the chunk with no lexical overlap drops to last despite the better vector");
+        assertEquals(0.5, hybrid.get(0).score(), 1e-4, "0.5 * 1.0 cosine + 0.5 * 0.0 lexical");
+        assertEquals(0.4, hybrid.get(3).score(), 1e-4, "0.5 * 0.8 cosine + 0.5 * 0.0 lexical");
+        assertTrue(hybrid.stream().anyMatch(hit -> hit.lexicalScore() == 1.0),
+                "the chunks using the query word score 1.0 on the lexical half");
+        assertEquals(List.of("orthogonal"), hybrid.stream()
+                .filter(hit -> hit.documentId().equals(DOC_FAR))
+                .findFirst().orElseThrow().keywords(),
+                "hits carry the keyword tags the indexer stored");
+    }
+
+    /** Returns the fixture query vector for any text, so hybrid scores are exact. */
+    private static Embedder fixedQueryEmbedder() {
+        return new Embedder() {
+            @Override
+            public int dimensions() {
+                return 384;
+            }
+
+            @Override
+            public float[] embed(String text) {
+                return query();
+            }
+        };
     }
 
     private static void insertDocument(UUID id, String title) {

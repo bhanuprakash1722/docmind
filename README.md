@@ -1,6 +1,6 @@
 # docmind
 
-Semantic document search in Java: upload notes and documents, then search them by meaning, not keywords. All AI runs locally on CPU - no paid APIs, no keys, works offline.
+Semantic document search in Java: upload notes and documents, then search them by meaning, not keywords - or blend in exact words with hybrid search when they matter. All AI runs locally on CPU - no paid APIs, no keys, works offline.
 
 Two Spring Boot services:
 
@@ -9,9 +9,23 @@ Two Spring Boot services:
 
 ## Status
 
-Day 18: architecture diagram. `docs/architecture.md` now has a Mermaid diagram (rendered by GitHub) of the document, indexing and search flows, and its notes were corrected to match the code: the indexer-service, not the api-service, chunks, embeds and tags. No code changed; the roadmap is complete.
+Day 19: hybrid search. `POST /api/search` now takes `hybrid: true`, which stops treating cosine
+similarity as the final answer: the vector query only fetches a candidate window of 4 x
+(offset + limit) chunks (capped at 500), every candidate is rescored as
+`0.5 * cosine + 0.5 * word overlap`, and the page is taken from that reranked order. The
+lexical half is the share of the query's content words (3+ characters, English stopwords
+removed) that appear as whole words in the chunk - computed in memory, no model and no text
+index. Hits also return the chunk's stored `keywords` and both components (`vectorScore`,
+`lexicalScore`) next to the ranked `score`, so a hit's position is explainable rather than
+opaque. Covered by unit tests of the scorer (whole-word matching, stopwords, partial overlap),
+the blend, the candidate window and the offset-after-reranking rule, the SQL contract and the
+controller payload, plus a new `SearchRankingIT` case that reranks real pgvector hits; that IT
+is opt-in like the others and has not been run here (no local PostgreSQL). 144 tests in
+`mvn verify`.
 
-Day 17: extractive keyword tagging. After embedding a document's chunks, the indexer-service runs a `KeywordExtractor` over each chunk (lowercased words of 3+ characters, English stopwords removed, ranked by frequency with ties in first-occurrence order, top 5, no model involved) and stores them in a new `chunks.keywords` text-array column (`db/init.sql` adds it with `ADD COLUMN IF NOT EXISTS`, so existing databases upgrade by re-running that statement). Covered by unit tests of the extractor, the array-literal/size checks in `ChunkStore`, and the indexing flow with a mocked store; the new UPDATE statement has not yet been exercised against a live PostgreSQL, and keywords are not yet returned by the search API. 131 tests in `mvn verify`.
+Day 18: architecture diagram. `docs/architecture.md` now has a Mermaid diagram (rendered by GitHub) of the document, indexing and search flows, and its notes were corrected to match the code: the indexer-service, not the api-service, chunks, embeds and tags. No code changed; that closed the first three-week roadmap.
+
+Day 17: extractive keyword tagging. After embedding a document's chunks, the indexer-service runs a `KeywordExtractor` over each chunk (lowercased words of 3+ characters, English stopwords removed, ranked by frequency with ties in first-occurrence order, top 5, no model involved) and stores them in a new `chunks.keywords` text-array column (`db/init.sql` adds it with `ADD COLUMN IF NOT EXISTS`, so existing databases upgrade by re-running that statement). Covered by unit tests of the extractor, the array-literal/size checks in `ChunkStore`, and the indexing flow with a mocked store; the new UPDATE statement has not yet been exercised against a live PostgreSQL (Day 19 returns the stored keywords with search hits). 131 tests in `mvn verify`.
 
 Day 16: observability. Both services expose Spring Boot Actuator health and metrics (`/actuator/health`, `/actuator/metrics`; the indexer gained a web layer for this, so its 8082 port now serves something). Every embedding computation is timed: a `TimedEmbedder` decorator wraps the chosen embedder in both services and records one sample per call (or per batch) under the `docmind.embedding.latency` metric. Verified live on api-service: health reports PostgreSQL up, and one `POST /api/search` moved the metric to count 1. 125 tests in `mvn verify`.
 
@@ -51,6 +65,11 @@ curl -X POST localhost:8081/api/documents \
 curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","limit":5}'
+
+# hybrid: meaning blended with exact words (0.5 * cosine + 0.5 * word overlap):
+curl -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?","limit":5,"hybrid":true}'
 
 # narrowed by filters and paged:
 curl -X POST localhost:8081/api/search \

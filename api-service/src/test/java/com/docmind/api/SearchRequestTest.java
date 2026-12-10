@@ -1,7 +1,9 @@
 package com.docmind.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -26,6 +28,14 @@ class SearchRequestTest {
     @Test
     void titleFilterIsTrimmedAndLowercased() {
         assertEquals("kafka", new SearchRequest("q", null, null, "  Kafka ", null).titleContainsOrNull());
+    }
+
+    @Test
+    void hybridIsOffUnlessAskedFor() {
+        assertFalse(new SearchRequest("q", null).hybridOrDefault());
+        assertFalse(new SearchRequest("q", 5, null, null, null).hybridOrDefault());
+        assertFalse(new SearchRequest("q", 5, null, null, null, null).hybridOrDefault());
+        assertTrue(new SearchRequest("q", 5, null, null, null, true).hybridOrDefault());
     }
 
     @Test

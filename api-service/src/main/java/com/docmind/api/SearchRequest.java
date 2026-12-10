@@ -12,18 +12,27 @@ import java.util.Locale;
  * omitted; together they page through the ranking. {@code titleContains} restricts hits
  * to documents whose title contains the substring (case-insensitive), and {@code tags}
  * to documents carrying at least one of the listed tags (matched case-insensitively).
+ *
+ * <p>{@code hybrid} (default false) switches from pure vector ranking to a blend of
+ * vector similarity and lexical overlap with the query.
  */
 public record SearchRequest(
         @NotBlank @Size(max = 1_000) String query,
         @Min(1) @Max(50) Integer limit,
         @Min(0) @Max(100_000) Integer offset,
         @Size(max = 200) String titleContains,
-        @Size(max = 20) List<@NotBlank @Size(max = 50) String> tags) {
+        @Size(max = 20) List<@NotBlank @Size(max = 50) String> tags,
+        Boolean hybrid) {
 
     public static final int DEFAULT_LIMIT = 5;
 
     public SearchRequest(String query, Integer limit) {
-        this(query, limit, null, null, null);
+        this(query, limit, null, null, null, null);
+    }
+
+    public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
+            List<String> tags) {
+        this(query, limit, offset, titleContains, tags, null);
     }
 
     public int limitOrDefault() {
@@ -32,6 +41,10 @@ public record SearchRequest(
 
     public int offsetOrDefault() {
         return offset == null ? 0 : offset;
+    }
+
+    public boolean hybridOrDefault() {
+        return Boolean.TRUE.equals(hybrid);
     }
 
     /** Lowercased, trimmed title filter, or null when absent or blank. */

@@ -17,17 +17,25 @@ import org.springframework.stereotype.Repository;
  * substring match on the document title (LIKE wildcards in the filter are escaped so
  * they match literally), and a tag match - a document qualifies when it carries at
  * least one of the given tags, one lowercase row per tag in document_tags.
- * {@code limit}/{@code offset} page through the ranking.
+ * {@code limit}/{@code offset} page through the ranking. Each hit carries the chunk's
+ * stored keyword tags next to its content; the score here is cosine similarity, and
+ * hybrid reranking happens in {@link SearchService}.
  */
 @Repository
 public class SearchStore {
 
-    private static final RowMapper<SearchHit> HIT_MAPPER = (rs, rowNum) -> new SearchHit(
-            rs.getObject("document_id", UUID.class),
-            rs.getString("title"),
-            rs.getInt("chunk_index"),
-            rs.getString("content"),
-            rs.getDouble("score"));
+    private static final RowMapper<SearchHit> HIT_MAPPER = (rs, rowNum) -> {
+        double score = rs.getDouble("score");
+        return new SearchHit(
+                rs.getObject("document_id", UUID.class),
+                rs.getString("title"),
+                rs.getInt("chunk_index"),
+                rs.getString("content"),
+                keywords(rs),
+                score,
+                score,
+                0.0);
+    };
 
     private final JdbcTemplate jdbc;
 
@@ -43,7 +51,7 @@ public class SearchStore {
             String titleContains, List<String> tags) {
         String literal = toVectorLiteral(queryVector);
         StringBuilder sql = new StringBuilder(
-                "SELECT c.document_id, d.title, c.chunk_index, c.content, "
+                "SELECT c.document_id, d.title, c.chunk_index, c.content, c.keywords, "
                         + "1 - (c.embedding <=> ?::vector) AS score "
                         + "FROM chunks c JOIN documents d ON d.id = c.document_id "
                         + "WHERE c.embedding IS NOT NULL ");
@@ -65,6 +73,16 @@ public class SearchStore {
         params.add(limit);
         params.add(offset);
         return jdbc.query(sql.toString(), HIT_MAPPER, params.toArray());
+    }
+
+    /** The chunk's keyword tags as a list; a missing or null array reads as empty. */
+    private static List<String> keywords(java.sql.ResultSet rs) throws java.sql.SQLException {
+        java.sql.Array array = rs.getArray("keywords");
+        if (array == null) {
+            return List.of();
+        }
+        String[] values = (String[]) array.getArray();
+        return values == null ? List.of() : List.of(values);
     }
 
     /** pgvector text format, e.g. [0.1,0.2,0.3]. */

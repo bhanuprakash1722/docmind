@@ -1,5 +1,6 @@
 package com.docmind.api;
 
+import java.util.Comparator;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
@@ -7,9 +8,31 @@ import org.springframework.stereotype.Service;
  * Semantic search: embeds the query with the same model the indexer used for the
  * chunks, then asks pgvector for the nearest chunk embeddings by cosine distance,
  * optionally narrowed by title/tag filters and paged with limit/offset.
+ *
+ * <p>With {@code hybrid: true} the vector ranking only picks a candidate window; the
+ * window is then reranked by a blend of cosine similarity and lexical overlap with the
+ * query, and the page is taken from that reranked order. Cosine similarity alone misses
+ * chunks that use the query's exact words but sit a little further away in embedding
+ * space, which is the case lexical scoring recovers.
  */
 @Service
 public class SearchService {
+
+    /** Vector candidates pulled per requested hit before hybrid reranking. */
+    static final int CANDIDATE_OVERSAMPLE = 4;
+
+    /** Ceiling on the hybrid candidate window, so a deep offset cannot pull everything. */
+    static final int MAX_CANDIDATES = 500;
+
+    /** Weight of the vector score in the hybrid blend; the lexical score takes the rest. */
+    static final double VECTOR_WEIGHT = 0.5;
+
+    /** Blended score first, then the vector score, then chunk identity so ties are stable. */
+    private static final Comparator<SearchHit> HYBRID_ORDER = Comparator
+            .comparingDouble(SearchHit::score).reversed()
+            .thenComparing(Comparator.comparingDouble(SearchHit::vectorScore).reversed())
+            .thenComparing(SearchHit::documentId)
+            .thenComparingInt(SearchHit::chunkIndex);
 
     private final Embedder embedder;
     private final SearchStore store;
@@ -21,7 +44,38 @@ public class SearchService {
 
     public List<SearchHit> search(SearchRequest request) {
         float[] queryVector = embedder.embed(request.query());
-        return store.findNearest(queryVector, request.limitOrDefault(), request.offsetOrDefault(),
-                request.titleContainsOrNull(), request.tagsOrEmpty());
+        String titleContains = request.titleContainsOrNull();
+        List<String> tags = request.tagsOrEmpty();
+        if (!request.hybridOrDefault()) {
+            return store.findNearest(queryVector, request.limitOrDefault(),
+                    request.offsetOrDefault(), titleContains, tags);
+        }
+        return hybridSearch(request, queryVector, titleContains, tags);
+    }
+
+    /**
+     * Reranks a vector candidate window by the blended score and pages the result. The
+     * offset is applied after reranking, so every page is a page of the hybrid ranking
+     * rather than of the vector ranking.
+     */
+    private List<SearchHit> hybridSearch(SearchRequest request, float[] queryVector,
+            String titleContains, List<String> tags) {
+        int limit = request.limitOrDefault();
+        int offset = request.offsetOrDefault();
+        int window = Math.min(MAX_CANDIDATES, (offset + limit) * CANDIDATE_OVERSAMPLE);
+        List<String> terms = LexicalScore.queryTerms(request.query());
+        return store.findNearest(queryVector, window, 0, titleContains, tags).stream()
+                .map(hit -> blend(hit, terms))
+                .sorted(HYBRID_ORDER)
+                .skip(offset)
+                .limit(limit)
+                .toList();
+    }
+
+    private static SearchHit blend(SearchHit hit, List<String> terms) {
+        double lexical = LexicalScore.overlap(terms, hit.content());
+        double blended = VECTOR_WEIGHT * hit.vectorScore() + (1 - VECTOR_WEIGHT) * lexical;
+        return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
+                hit.keywords(), blended, hit.vectorScore(), lexical);
     }
 }

@@ -25,3 +25,6 @@ One meaningful step per day.
 16. [done, Day 16] Actuator health/metrics, embedding latency metric
 17. [done, Day 17] Second AI feature: extractive keyword tagging of chunks
 18. [done, Day 18] Architecture diagram + README polish
+
+## Week 4 - retrieval quality
+19. [done, Day 19] Hybrid search: blend vector similarity with word overlap, expose each hit's keywords and both score components

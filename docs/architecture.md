@@ -6,7 +6,7 @@ flowchart LR
 
     subgraph api[api-service :8081]
         docs[Document CRUD<br/>+ tags]
-        search[POST /api/search<br/>title/tag filters, limit/offset]
+        search[POST /api/search<br/>filters, paging,<br/>optional hybrid rerank]
         qembed[query embedding]
     end
 
@@ -31,7 +31,7 @@ flowchart LR
     embed -.-> model
     client -- "query" --> search --> qembed
     qembed -.-> model
-    search -- "cosine distance, ORDER BY embedding <=> query" --> pg
+    search -- "cosine candidates, ORDER BY embedding <=> query" --> pg
 ```
 
 Both services also expose `/actuator/health` and `/actuator/metrics`; every embedding call is timed under `docmind.embedding.latency`.
@@ -40,4 +40,9 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
 - Indexing is idempotent on chunk id (derived from document id and chunk index): redelivered events do not create duplicate rows.
 - Search embeds the query with the identical model so vectors live in the same space, filters by title and tags, and ranks chunks by cosine distance.
 - Embedder is an interface: tests use a deterministic fake; another ONNX sentence transformer can replace the local model without touching callers.
-- Keywords are stored per chunk but not yet returned by the search API.
+- Hybrid search (`hybrid: true`) uses the vector query only to fetch a candidate window, then
+  reranks it by 0.5 * cosine + 0.5 * word overlap and takes the page from that order. The
+  lexical half is computed in memory from the chunk text: the share of the query's content
+  words that appear as whole words in the chunk.
+- Keywords are stored per chunk and returned with every search hit; hybrid scoring reads the
+  chunk text itself, so keyword extraction and reranking stay independent.
