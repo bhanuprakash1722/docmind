@@ -17,3 +17,7 @@ CREATE INDEX IF NOT EXISTS chunks_document_id_idx ON chunks (document_id);
 -- Extractive keyword tags per chunk, written by the indexer (Day 17). The ALTER upgrades
 -- databases created before this column existed.
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS keywords TEXT[] NOT NULL DEFAULT '{}';
+
+-- Keyword filtering (Day 20) asks whether a chunk's tags overlap a filter array; a GIN
+-- index answers that without scanning every chunk.
+CREATE INDEX IF NOT EXISTS chunks_keywords_gin ON chunks USING GIN (keywords);

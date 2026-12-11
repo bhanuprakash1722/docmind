@@ -46,3 +46,6 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
   words that appear as whole words in the chunk.
 - Keywords are stored per chunk and returned with every search hit; hybrid scoring reads the
   chunk text itself, so keyword extraction and reranking stay independent.
+- The `keywords` filter asks whether a chunk's stored tags overlap the requested list
+  (`c.keywords && ?::text[]`, answered by a GIN index on the column). It narrows the chunk,
+  while `tags` narrows the document, and it applies to both semantic and hybrid search.

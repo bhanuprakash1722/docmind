@@ -35,7 +35,7 @@ class SearchStoreSqlTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
-        store.findNearest(new float[] {0.5f, -1f, 0.25f}, 7, 0, null, List.of());
+        store.findNearest(new float[] {0.5f, -1f, 0.25f}, 7, 0, null, List.of(), List.of());
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), any(RowMapper.class),
@@ -57,7 +57,7 @@ class SearchStoreSqlTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
-        store.findNearest(new float[] {1f}, 5, 0, "kafka", List.of());
+        store.findNearest(new float[] {1f}, 5, 0, "kafka", List.of(), List.of());
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), any(RowMapper.class),
@@ -73,7 +73,7 @@ class SearchStoreSqlTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
-        store.findNearest(new float[] {1f}, 5, 0, null, List.of("kafka", "ai"));
+        store.findNearest(new float[] {1f}, 5, 0, null, List.of("kafka", "ai"), List.of());
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), any(RowMapper.class),
@@ -90,7 +90,7 @@ class SearchStoreSqlTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
-        store.findNearest(new float[] {1f}, 10, 40, "notes", List.of("ai"));
+        store.findNearest(new float[] {1f}, 10, 40, "notes", List.of("ai"), List.of());
 
         verify(jdbc).query(anyString(), any(RowMapper.class),
                 eq("[1.0]"), eq("%notes%"), eq("ai"), eq("[1.0]"), eq(10), eq(40));
@@ -101,7 +101,7 @@ class SearchStoreSqlTest {
     void rowMapperBuildsSearchHitFromColumns() throws Exception {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
-        store.findNearest(new float[] {1f}, 1, 0, null, List.of());
+        store.findNearest(new float[] {1f}, 1, 0, null, List.of(), List.of());
 
         ArgumentCaptor<RowMapper<SearchHit>> mapper = ArgumentCaptor.forClass(RowMapper.class);
         verify(jdbc).query(anyString(), mapper.capture(), any(Object[].class));
@@ -127,7 +127,7 @@ class SearchStoreSqlTest {
     void rowMapperTreatsAMissingKeywordsArrayAsEmpty() throws Exception {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
-        store.findNearest(new float[] {1f}, 1, 0, null, List.of());
+        store.findNearest(new float[] {1f}, 1, 0, null, List.of(), List.of());
 
         ArgumentCaptor<RowMapper<SearchHit>> mapper = ArgumentCaptor.forClass(RowMapper.class);
         verify(jdbc).query(anyString(), mapper.capture(), any(Object[].class));
@@ -141,5 +141,29 @@ class SearchStoreSqlTest {
         when(rs.getDouble("score")).thenReturn(0.1);
 
         assertEquals(List.of(), mapper.getValue().mapRow(rs, 0).keywords());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void keywordFilterUsesArrayOverlapOnTheChunk() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+
+        store.findNearest(new float[] {1f}, 5, 0, null, List.of(), List.of("kafka", "events"));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class),
+                eq("[1.0]"), eq("{\"kafka\",\"events\"}"), eq("[1.0]"), eq(5), eq(0));
+        String issued = sql.getValue();
+        assertTrue(issued.contains("c.keywords && ?::text[]"),
+                "a chunk qualifies when it carries at least one listed keyword");
+    }
+
+    @Test
+    void arrayLiteralQuotesElementsAndEscapesQuotesAndBackslashes() {
+        assertEquals("{\"kafka\",\"event log\"}", SearchStore.toArrayLiteral(List.of("kafka", "event log")));
+        assertEquals("{\"a\\\"b\"}", SearchStore.toArrayLiteral(List.of("a\"b")));
+        assertEquals("{\"back\\\\slash\"}", SearchStore.toArrayLiteral(List.of("back\\slash")));
+        assertEquals("{}", SearchStore.toArrayLiteral(List.of()));
     }
 }

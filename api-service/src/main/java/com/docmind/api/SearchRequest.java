@@ -10,8 +10,10 @@ import java.util.Locale;
 /**
  * Semantic search request. {@code limit} defaults to 5 and {@code offset} to 0 when
  * omitted; together they page through the ranking. {@code titleContains} restricts hits
- * to documents whose title contains the substring (case-insensitive), and {@code tags}
- * to documents carrying at least one of the listed tags (matched case-insensitively).
+ * to documents whose title contains the substring (case-insensitive), {@code tags} to
+ * documents carrying at least one of the listed tags, and {@code keywords} to chunks
+ * carrying at least one of the listed keyword tags (the extractive keywords the indexer
+ * stores per chunk). Tags and keywords are matched case-insensitively.
  *
  * <p>{@code hybrid} (default false) switches from pure vector ranking to a blend of
  * vector similarity and lexical overlap with the query.
@@ -22,17 +24,23 @@ public record SearchRequest(
         @Min(0) @Max(100_000) Integer offset,
         @Size(max = 200) String titleContains,
         @Size(max = 20) List<@NotBlank @Size(max = 50) String> tags,
-        Boolean hybrid) {
+        Boolean hybrid,
+        @Size(max = 10) List<@NotBlank @Size(max = 50) String> keywords) {
 
     public static final int DEFAULT_LIMIT = 5;
 
     public SearchRequest(String query, Integer limit) {
-        this(query, limit, null, null, null, null);
+        this(query, limit, null, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags) {
-        this(query, limit, offset, titleContains, tags, null);
+        this(query, limit, offset, titleContains, tags, null, null);
+    }
+
+    public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
+            List<String> tags, Boolean hybrid) {
+        this(query, limit, offset, titleContains, tags, hybrid, null);
     }
 
     public int limitOrDefault() {
@@ -57,12 +65,21 @@ public record SearchRequest(
 
     /** Lowercased, trimmed, de-duplicated tag filters; empty when absent. */
     public List<String> tagsOrEmpty() {
-        if (tags == null) {
+        return normalize(tags);
+    }
+
+    /** Lowercased, trimmed, de-duplicated keyword filters; empty when absent. */
+    public List<String> keywordsOrEmpty() {
+        return normalize(keywords);
+    }
+
+    private static List<String> normalize(List<String> values) {
+        if (values == null) {
             return List.of();
         }
-        return tags.stream()
-                .map(tag -> tag.trim().toLowerCase(Locale.ROOT))
-                .filter(tag -> !tag.isEmpty())
+        return values.stream()
+                .map(value -> value.trim().toLowerCase(Locale.ROOT))
+                .filter(value -> !value.isEmpty())
                 .distinct()
                 .toList();
     }

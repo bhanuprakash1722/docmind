@@ -9,6 +9,10 @@ import org.springframework.stereotype.Service;
  * chunks, then asks pgvector for the nearest chunk embeddings by cosine distance,
  * optionally narrowed by title/tag filters and paged with limit/offset.
  *
+ * <p>{@code keywords} narrows the chunks themselves: a chunk qualifies when it carries at
+ * least one of the listed extractive keyword tags, which is finer than the document-level
+ * tag filter.
+ *
  * <p>With {@code hybrid: true} the vector ranking only picks a candidate window; the
  * window is then reranked by a blend of cosine similarity and lexical overlap with the
  * query, and the page is taken from that reranked order. Cosine similarity alone misses
@@ -46,11 +50,12 @@ public class SearchService {
         float[] queryVector = embedder.embed(request.query());
         String titleContains = request.titleContainsOrNull();
         List<String> tags = request.tagsOrEmpty();
+        List<String> keywords = request.keywordsOrEmpty();
         if (!request.hybridOrDefault()) {
             return store.findNearest(queryVector, request.limitOrDefault(),
-                    request.offsetOrDefault(), titleContains, tags);
+                    request.offsetOrDefault(), titleContains, tags, keywords);
         }
-        return hybridSearch(request, queryVector, titleContains, tags);
+        return hybridSearch(request, queryVector, titleContains, tags, keywords);
     }
 
     /**
@@ -59,12 +64,12 @@ public class SearchService {
      * rather than of the vector ranking.
      */
     private List<SearchHit> hybridSearch(SearchRequest request, float[] queryVector,
-            String titleContains, List<String> tags) {
+            String titleContains, List<String> tags, List<String> keywords) {
         int limit = request.limitOrDefault();
         int offset = request.offsetOrDefault();
         int window = Math.min(MAX_CANDIDATES, (offset + limit) * CANDIDATE_OVERSAMPLE);
         List<String> terms = LexicalScore.queryTerms(request.query());
-        return store.findNearest(queryVector, window, 0, titleContains, tags).stream()
+        return store.findNearest(queryVector, window, 0, titleContains, tags, keywords).stream()
                 .map(hit -> blend(hit, terms))
                 .sorted(HYBRID_ORDER)
                 .skip(offset)

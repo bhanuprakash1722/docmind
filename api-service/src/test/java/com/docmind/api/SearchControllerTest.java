@@ -104,6 +104,31 @@ class SearchControllerTest {
     }
 
     @Test
+    void keywordFilterIsBoundAndTooManyKeywordsAreRejected() throws Exception {
+        when(service.search(any(SearchRequest.class))).thenReturn(List.of());
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"keywords\":[\" Kafka \",\"events\"]}"))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<SearchRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(SearchRequest.class);
+        org.mockito.Mockito.verify(service).search(captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("kafka", "events"),
+                captor.getValue().keywordsOrEmpty());
+
+        String tooMany = java.util.stream.IntStream.range(0, 11)
+                .mapToObj(i -> "\"kw" + i + "\"")
+                .reduce((a, b) -> a + "," + b).orElseThrow();
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"keywords\":[" + tooMany + "]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.keywords").exists());
+    }
+
+    @Test
     void negativeOffsetIsRejected() throws Exception {
         mockMvc.perform(post("/api/search")
                         .contentType(MediaType.APPLICATION_JSON)

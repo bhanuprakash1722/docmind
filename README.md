@@ -4,10 +4,21 @@ Semantic document search in Java: upload notes and documents, then search them b
 
 Two Spring Boot services:
 
-- **api-service** - REST API: document CRUD, chunking, and the semantic search endpoint. Publishes `document-created` events to Kafka and queries pgvector for nearest chunks.
+- **api-service** - REST API: document CRUD, chunking, and the search endpoint (title, tag and keyword filters, paging, optional hybrid ranking). Publishes `document-created` events to Kafka and queries pgvector for nearest chunks.
 - **indexer-service** - consumes `document-created` events and computes sentence embeddings locally with Deep Java Library (sentence-transformers/all-MiniLM-L6-v2, ONNX Runtime), storing vectors in PostgreSQL/pgvector.
 
 ## Status
+
+Day 20: keyword filter on search. `POST /api/search` takes `keywords` (up to 10, matched
+case-insensitively, any-of): a hit must come from a chunk whose stored extractive keywords
+overlap the list, so this narrows at chunk level where `tags` narrows at document level. The
+query binds the list as a Postgres text-array literal and asks `c.keywords && ?::text[]`, and
+`db/init.sql` adds a GIN index on `chunks.keywords` so that check does not scan the table. It
+applies in both semantic and hybrid mode. Covered by unit tests of the request normalization,
+the SQL contract and the array-literal quoting/escaping, plus new `SearchRankingIT` cases that
+filter real pgvector rows: chunk-level narrowing inside one document, any-of matching, and an
+empty result for an unknown keyword. That IT is opt-in and has not been run here (no local
+PostgreSQL). 150 tests in `mvn verify`.
 
 Day 19: hybrid search. `POST /api/search` now takes `hybrid: true`, which stops treating cosine
 similarity as the final answer: the vector query only fetches a candidate window of 4 x
@@ -70,6 +81,11 @@ curl -X POST localhost:8081/api/search \
 curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","limit":5,"hybrid":true}'
+
+# only chunks the indexer tagged with these keywords (any of them):
+curl -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?","limit":5,"keywords":["kafka","events"]}'
 
 # narrowed by filters and paged:
 curl -X POST localhost:8081/api/search \

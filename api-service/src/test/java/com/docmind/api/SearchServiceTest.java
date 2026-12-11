@@ -23,13 +23,13 @@ class SearchServiceTest {
         when(embedder.embed("kafka offsets")).thenReturn(vector);
         List<SearchHit> hits = List.of(
                 new SearchHit(UUID.randomUUID(), "Kafka notes", 0, "Kafka is...", 0.93));
-        when(store.findNearest(vector, 5, 0, null, List.of())).thenReturn(hits);
+        when(store.findNearest(vector, 5, 0, null, List.of(), List.of())).thenReturn(hits);
 
         List<SearchHit> result = service.search(new SearchRequest("kafka offsets", null));
 
         assertEquals(hits, result);
         verify(embedder).embed("kafka offsets");
-        verify(store).findNearest(vector, 5, 0, null, List.of());
+        verify(store).findNearest(vector, 5, 0, null, List.of(), List.of());
     }
 
     @Test
@@ -39,7 +39,7 @@ class SearchServiceTest {
         service.search(new SearchRequest("q", null));
 
         verify(store).findNearest(org.mockito.ArgumentMatchers.any(), eq(5), eq(0),
-                org.mockito.ArgumentMatchers.isNull(), eq(List.of()));
+                org.mockito.ArgumentMatchers.isNull(), eq(List.of()), eq(List.of()));
     }
 
     @Test
@@ -49,7 +49,7 @@ class SearchServiceTest {
 
         service.search(new SearchRequest("q", 20));
 
-        verify(store).findNearest(vector, 20, 0, null, List.of());
+        verify(store).findNearest(vector, 20, 0, null, List.of(), List.of());
     }
 
     @Test
@@ -59,7 +59,7 @@ class SearchServiceTest {
 
         service.search(new SearchRequest("q", 10, 30, "  Kafka ", List.of(" AI ", "kafka", "ai")));
 
-        verify(store).findNearest(vector, 10, 30, "kafka", List.of("ai", "kafka"));
+        verify(store).findNearest(vector, 10, 30, "kafka", List.of("ai", "kafka"), List.of());
     }
 
     @Test
@@ -71,7 +71,7 @@ class SearchServiceTest {
                 new SearchHit(UUID.randomUUID(), "best", 0, "a", 0.9),
                 new SearchHit(UUID.randomUUID(), "worst", 1, "b", -0.3),
                 new SearchHit(UUID.randomUUID(), "middle", 0, "c", 0.5));
-        when(store.findNearest(vector, 10, 0, null, List.of())).thenReturn(storeOrder);
+        when(store.findNearest(vector, 10, 0, null, List.of(), List.of())).thenReturn(storeOrder);
 
         assertEquals(storeOrder, service.search(new SearchRequest("q", 10)));
     }
@@ -82,7 +82,7 @@ class SearchServiceTest {
         when(embedder.embed("how do consumers read events")).thenReturn(vector);
         UUID vectorBest = UUID.randomUUID();
         UUID lexicalBest = UUID.randomUUID();
-        when(store.findNearest(vector, 8, 0, null, List.of())).thenReturn(List.of(
+        when(store.findNearest(vector, 8, 0, null, List.of(), List.of())).thenReturn(List.of(
                 new SearchHit(vectorBest, "Bread notes", 0, "starter hydration crumb", 0.9),
                 new SearchHit(lexicalBest, "Kafka notes", 0, "consumers read events at their pace",
                         0.6)));
@@ -107,7 +107,7 @@ class SearchServiceTest {
         when(embedder.embed("kafka offsets")).thenReturn(vector);
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
-        when(store.findNearest(vector, 8, 0, null, List.of())).thenReturn(List.of(
+        when(store.findNearest(vector, 8, 0, null, List.of(), List.of())).thenReturn(List.of(
                 new SearchHit(second, "Second", 0, "kafka offsets", 0.5),
                 new SearchHit(first, "First", 0, "unrelated body", 0.9)));
         SearchRequest request = new SearchRequest("kafka offsets", 1, 1, null, null, true);
@@ -126,7 +126,7 @@ class SearchServiceTest {
 
         service.search(new SearchRequest("q", 50, 100_000, null, null, true));
 
-        verify(store).findNearest(vector, SearchService.MAX_CANDIDATES, 0, null, List.of());
+        verify(store).findNearest(vector, SearchService.MAX_CANDIDATES, 0, null, List.of(), List.of());
     }
 
     @Test
@@ -135,7 +135,7 @@ class SearchServiceTest {
         when(embedder.embed("how do i do it")).thenReturn(vector);
         UUID best = UUID.randomUUID();
         UUID worse = UUID.randomUUID();
-        when(store.findNearest(vector, 4, 0, null, List.of())).thenReturn(List.of(
+        when(store.findNearest(vector, 4, 0, null, List.of(), List.of())).thenReturn(List.of(
                 new SearchHit(best, "A", 0, "anything at all", 0.9),
                 new SearchHit(worse, "B", 0, "something else", 0.2)));
 
@@ -144,5 +144,19 @@ class SearchServiceTest {
 
         assertEquals(best, hits.get(0).documentId());
         assertEquals(0.45, hits.get(0).score(), 1e-9, "no terms means the blend is half the cosine");
+    }
+
+    @Test
+    void passesNormalizedKeywordsThroughBothPaths() {
+        float[] vector = new float[384];
+        when(embedder.embed("q")).thenReturn(vector);
+
+        service.search(new SearchRequest("q", 5, null, null, null, false,
+                List.of(" Kafka ", "EVENTS", "kafka")));
+        verify(store).findNearest(vector, 5, 0, null, List.of(), List.of("kafka", "events"));
+
+        service.search(new SearchRequest("q", 5, null, null, null, true,
+                List.of("Kafka")));
+        verify(store).findNearest(vector, 20, 0, null, List.of(), List.of("kafka"));
     }
 }

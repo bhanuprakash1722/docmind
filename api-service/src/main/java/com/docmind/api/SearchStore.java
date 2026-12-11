@@ -44,11 +44,12 @@ public class SearchStore {
     }
 
     /**
-     * {@code titleContains} and {@code tags} must already be normalized by the caller
-     * (trimmed, lowercased); null/empty means no filter.
+     * {@code titleContains}, {@code tags} and {@code keywords} must already be normalized
+     * by the caller (trimmed, lowercased); null/empty means no filter. Tags narrow the
+     * document, keywords narrow the chunk.
      */
     public List<SearchHit> findNearest(float[] queryVector, int limit, int offset,
-            String titleContains, List<String> tags) {
+            String titleContains, List<String> tags, List<String> keywords) {
         String literal = toVectorLiteral(queryVector);
         StringBuilder sql = new StringBuilder(
                 "SELECT c.document_id, d.title, c.chunk_index, c.content, c.keywords, "
@@ -68,6 +69,11 @@ public class SearchStore {
                     .append(")) ");
             params.addAll(tags);
         }
+        if (keywords != null && !keywords.isEmpty()) {
+            // Array overlap: the chunk qualifies when it carries at least one keyword.
+            sql.append("AND c.keywords && ?::text[] ");
+            params.add(toArrayLiteral(keywords));
+        }
         sql.append("ORDER BY c.embedding <=> ?::vector LIMIT ? OFFSET ?");
         params.add(literal);
         params.add(limit);
@@ -83,6 +89,29 @@ public class SearchStore {
         }
         String[] values = (String[]) array.getArray();
         return values == null ? List.of() : List.of(values);
+    }
+
+    /**
+     * Postgres text-array literal with quoted elements, e.g. {"kafka","event log"}. Values
+     * are quoted so a filter with spaces or punctuation cannot break the literal; the
+     * column stores plain words, which compare equal to their quoted form.
+     */
+    static String toArrayLiteral(List<String> values) {
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"');
+            for (char ch : values.get(i).toCharArray()) {
+                if (ch == '"' || ch == '\\') {
+                    sb.append('\\');
+                }
+                sb.append(ch);
+            }
+            sb.append('"');
+        }
+        return sb.append('}').toString();
     }
 
     /** pgvector text format, e.g. [0.1,0.2,0.3]. */

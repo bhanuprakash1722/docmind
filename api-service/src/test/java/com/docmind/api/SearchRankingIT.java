@@ -84,6 +84,7 @@ class SearchRankingIT {
                 + "document_id UUID NOT NULL, tag VARCHAR(50) NOT NULL)");
         // Same upgrade path as db/init.sql: databases created before Day 17 gain the column.
         jdbc.execute("ALTER TABLE chunks ADD COLUMN IF NOT EXISTS keywords TEXT[] NOT NULL DEFAULT '{}'");
+        jdbc.execute("CREATE INDEX IF NOT EXISTS chunks_keywords_gin ON chunks USING GIN (keywords)");
 
         insertDocument(DOC_NEAR, "Near doc");
         insertDocument(DOC_MID, "Mid doc");
@@ -105,6 +106,10 @@ class SearchRankingIT {
         // Keyword tags as the indexer stores them (Day 17); hybrid reranking reads them.
         jdbc.update("UPDATE chunks SET keywords = ?::text[] WHERE document_id = ? AND chunk_index = 0",
                 "{orthogonal}", DOC_FAR);
+        jdbc.update("UPDATE chunks SET keywords = ?::text[] WHERE document_id = ? AND chunk_index = 1",
+                "{second}", DOC_NEAR);
+        jdbc.update("UPDATE chunks SET keywords = ?::text[] WHERE document_id = ? AND chunk_index = 0",
+                "{aligned}", DOC_MID);
     }
 
     @AfterAll
@@ -118,7 +123,7 @@ class SearchRankingIT {
 
     @Test
     void ranksByCosineSimilarityWithKnownFixtures() {
-        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of());
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of(), List.of());
 
         assertEquals(4, hits.size(), "the un-embedded chunk must not appear");
         assertEquals(new SearchHit(DOC_NEAR, "Near doc", 0, "identical direction", hits.get(0).score()),
@@ -138,7 +143,7 @@ class SearchRankingIT {
 
     @Test
     void limitKeepsOnlyTheNearest() {
-        List<SearchHit> hits = store.findNearest(query(), 2, 0, null, List.of());
+        List<SearchHit> hits = store.findNearest(query(), 2, 0, null, List.of(), List.of());
 
         assertEquals(2, hits.size());
         assertEquals(DOC_NEAR, hits.get(0).documentId());
@@ -147,7 +152,7 @@ class SearchRankingIT {
 
     @Test
     void titleFilterNarrowsToMatchingDocuments() {
-        List<SearchHit> hits = store.findNearest(query(), 10, 0, "near", List.of());
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, "near", List.of(), List.of());
 
         assertEquals(2, hits.size(), "only the two chunks of 'Near doc' qualify");
         assertTrue(hits.stream().allMatch(hit -> hit.documentId().equals(DOC_NEAR)));
@@ -156,7 +161,7 @@ class SearchRankingIT {
 
     @Test
     void tagFilterMatchesDocumentsCarryingAnyListedTag() {
-        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of("kafka", "nonexistent"));
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of("kafka", "nonexistent"), List.of());
 
         assertEquals(2, hits.size(), "only DOC_NEAR carries the kafka tag");
         assertTrue(hits.stream().allMatch(hit -> hit.documentId().equals(DOC_NEAR)));
@@ -164,7 +169,7 @@ class SearchRankingIT {
 
     @Test
     void tagFilterWithSharedTagSpansDocuments() {
-        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of("ai"));
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of("ai"), List.of());
 
         assertEquals(3, hits.size(), "DOC_NEAR (2 chunks) and DOC_MID (1 chunk) carry the ai tag");
         assertTrue(hits.stream().allMatch(
@@ -173,14 +178,40 @@ class SearchRankingIT {
 
     @Test
     void offsetPagesThroughTheRanking() {
-        List<SearchHit> page = store.findNearest(query(), 2, 1, null, List.of());
+        List<SearchHit> page = store.findNearest(query(), 2, 1, null, List.of(), List.of());
 
         assertEquals(2, page.size());
         assertEquals(DOC_MID, page.get(0).documentId(), "offset 1 skips the nearest hit");
         assertTrue(Set.of("orthogonal", "orthogonal second chunk").contains(page.get(1).content()));
 
-        assertTrue(store.findNearest(query(), 10, 100, null, List.of()).isEmpty(),
+        assertTrue(store.findNearest(query(), 10, 100, null, List.of(), List.of()).isEmpty(),
                 "an offset past the end returns nothing");
+    }
+
+    @Test
+    void keywordFilterNarrowsToTheChunkNotTheDocument() {
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of(),
+                List.of("second"));
+
+        assertEquals(1, hits.size());
+        assertEquals(DOC_NEAR, hits.get(0).documentId());
+        assertEquals(1, hits.get(0).chunkIndex(),
+                "the document's other chunk carries no such keyword and is filtered out");
+        assertEquals(List.of("second"), hits.get(0).keywords());
+    }
+
+    @Test
+    void keywordFilterMatchesAnyListedKeyword() {
+        List<SearchHit> hits = store.findNearest(query(), 10, 0, null, List.of(),
+                List.of("second", "aligned"));
+
+        assertEquals(2, hits.size(), "overlap semantics: any listed keyword qualifies");
+    }
+
+    @Test
+    void keywordFilterWithNoMatchingKeywordReturnsNothing() {
+        assertTrue(store.findNearest(query(), 10, 0, null, List.of(),
+                List.of("nonexistent")).isEmpty());
     }
 
     @Test
