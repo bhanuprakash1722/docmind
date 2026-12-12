@@ -49,3 +49,6 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
 - The `keywords` filter asks whether a chunk's stored tags overlap the requested list
   (`c.keywords && ?::text[]`, answered by a GIN index on the column). It narrows the chunk,
   while `tags` narrows the document, and it applies to both semantic and hybrid search.
+- Each hit carries a snippet: the chunk sentence covering most of the query's content words,
+  chosen by `SnippetExtractor` in memory after the ranking, with the matched words listed
+  in `snippet.terms`. Nothing is generated and nothing is stored.

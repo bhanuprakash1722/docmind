@@ -9,6 +9,18 @@ Two Spring Boot services:
 
 ## Status
 
+Day 21: snippets. Every search hit now carries a `snippet`: the sentence of the chunk that
+covers most of the query's content words, plus the words it matched, so a result can be
+scanned instead of read in full. Extractive and deterministic, no model involved: sentences
+are split on `.`/`!`/`?` or a line break, scored by the share of query terms they contain
+(the same whole-word test hybrid search uses), the earliest sentence wins a tie, a chunk
+where nothing matches falls back to its first sentence, and anything longer than 240
+characters is cut at a word boundary with an ellipsis. The matched words come back as plain
+text in `snippet.terms` rather than as markup, so the caller decides how to mark them. It
+applies to semantic and hybrid hits alike. Covered by unit tests of sentence splitting, term
+coverage, the tie-break, the fallback, truncation and the empty case, plus service and
+controller tests. 161 tests in `mvn verify`.
+
 Day 20: keyword filter on search. `POST /api/search` takes `keywords` (up to 10, matched
 case-insensitively, any-of): a hit must come from a chunk whose stored extractive keywords
 overlap the list, so this narrows at chunk level where `tags` narrows at document level. The
@@ -91,6 +103,11 @@ curl -X POST localhost:8081/api/search \
 curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","limit":5,"offset":5,"titleContains":"notes","tags":["kafka"]}'
+
+# every hit carries snippet.text (the best sentence) and snippet.terms (the query words in it):
+curl -s -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
 
 # health and the embedding latency metric:
 curl localhost:8081/actuator/health

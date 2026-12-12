@@ -29,3 +29,4 @@ One meaningful step per day.
 ## Week 4 - retrieval quality
 19. [done, Day 19] Hybrid search: blend vector similarity with word overlap, expose each hit's keywords and both score components
 20. [done, Day 20] Keyword filter on search: chunk-level keyword tags, any-of matching, GIN index
+21. [done, Day 21] Snippets: the best-matching sentence per hit, with the query words it matched

@@ -27,7 +27,8 @@ class SearchServiceTest {
 
         List<SearchHit> result = service.search(new SearchRequest("kafka offsets", null));
 
-        assertEquals(hits, result);
+        assertEquals(hits.get(0).documentId(), result.get(0).documentId());
+        assertEquals(0.93, result.get(0).score(), 1e-9);
         verify(embedder).embed("kafka offsets");
         verify(store).findNearest(vector, 5, 0, null, List.of(), List.of());
     }
@@ -73,7 +74,9 @@ class SearchServiceTest {
                 new SearchHit(UUID.randomUUID(), "middle", 0, "c", 0.5));
         when(store.findNearest(vector, 10, 0, null, List.of(), List.of())).thenReturn(storeOrder);
 
-        assertEquals(storeOrder, service.search(new SearchRequest("q", 10)));
+        assertEquals(storeOrder.stream().map(SearchHit::documentId).toList(),
+                service.search(new SearchRequest("q", 10)).stream()
+                        .map(SearchHit::documentId).toList());
     }
 
     @Test
@@ -158,5 +161,33 @@ class SearchServiceTest {
         service.search(new SearchRequest("q", 5, null, null, null, true,
                 List.of("Kafka")));
         verify(store).findNearest(vector, 20, 0, null, List.of(), List.of("kafka"));
+    }
+
+    @Test
+    void semanticHitsCarryASnippetOfTheBestSentence() {
+        float[] vector = new float[384];
+        when(embedder.embed("consumers read events")).thenReturn(vector);
+        when(store.findNearest(vector, 5, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(UUID.randomUUID(), "Kafka", 0,
+                        "Bread is dense. Consumers read events from the log.", 0.7)));
+
+        SearchHit hit = service.search(new SearchRequest("consumers read events", null)).get(0);
+
+        assertEquals("Consumers read events from the log.", hit.snippet().text());
+        assertEquals(List.of("consumers", "read", "events"), hit.snippet().terms());
+    }
+
+    @Test
+    void hybridHitsCarryASnippetToo() {
+        float[] vector = new float[384];
+        when(embedder.embed("kafka offsets")).thenReturn(vector);
+        when(store.findNearest(vector, 4, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(UUID.randomUUID(), "Kafka", 0,
+                        "Bread rises slowly. Kafka tracks offsets per group.", 0.4)));
+
+        SearchHit hit = service.search(new SearchRequest("kafka offsets", 1, null, null, null,
+                true)).get(0);
+
+        assertEquals("Kafka tracks offsets per group.", hit.snippet().text());
     }
 }

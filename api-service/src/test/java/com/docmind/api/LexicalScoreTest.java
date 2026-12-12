@@ -46,6 +46,15 @@ class LexicalScoreTest {
     }
 
     @Test
+    void presentTermsKeepsTheWordsFoundInTheTextInTermOrder() {
+        assertEquals(List.of("consumers", "events"),
+                LexicalScore.presentTerms(List.of("consumers", "read", "events"),
+                        "Consumers of the log see events pile up"));
+        assertEquals(List.of(), LexicalScore.presentTerms(List.of("kafka"), "no match here"));
+        assertEquals(List.of(), LexicalScore.presentTerms(List.of(), "any text"));
+    }
+
+    @Test
     void overlapIsZeroWhenThereIsNothingToMatchOn() {
         assertEquals(0.0, LexicalScore.overlap(List.of(), "any text"), 1e-9);
         assertEquals(0.0, LexicalScore.overlap(null, "any text"), 1e-9);

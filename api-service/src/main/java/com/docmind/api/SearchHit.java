@@ -12,6 +12,8 @@ import java.util.UUID;
  * {@code score} is the value the hit was ranked by: the cosine similarity in semantic
  * search, and the blended vector/lexical score in hybrid search, where
  * {@code lexicalScore} shows the lexical component (0 in semantic search).
+ * {@code snippet} is the chunk sentence that best matches the query, filled in by
+ * {@link SearchService} for every hit.
  */
 public record SearchHit(
         UUID documentId,
@@ -21,14 +23,22 @@ public record SearchHit(
         List<String> keywords,
         double score,
         double vectorScore,
-        double lexicalScore) {
+        double lexicalScore,
+        Snippet snippet) {
 
     public SearchHit {
         keywords = keywords == null ? List.of() : List.copyOf(keywords);
     }
 
-    /** A hit ranked by cosine similarity alone, with no keywords. */
+    /** A hit ranked by cosine similarity alone, with no keywords and no snippet yet. */
     public SearchHit(UUID documentId, String title, int chunkIndex, String content, double score) {
-        this(documentId, title, chunkIndex, content, List.of(), score, score, 0.0);
+        this(documentId, title, chunkIndex, content, List.of(), score, score, 0.0, null);
+    }
+
+    /** The same hit with a different score pair and no snippet yet. */
+    public SearchHit(UUID documentId, String title, int chunkIndex, String content,
+            List<String> keywords, double score, double vectorScore, double lexicalScore) {
+        this(documentId, title, chunkIndex, content, keywords, score, vectorScore, lexicalScore,
+                null);
     }
 }

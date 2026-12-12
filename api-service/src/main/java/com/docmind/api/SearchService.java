@@ -18,6 +18,9 @@ import org.springframework.stereotype.Service;
  * query, and the page is taken from that reranked order. Cosine similarity alone misses
  * chunks that use the query's exact words but sit a little further away in embedding
  * space, which is the case lexical scoring recovers.
+ *
+ * <p>Every hit comes back with a snippet: the chunk sentence that best covers the query's
+ * content words, so a caller can show why the hit matched.
  */
 @Service
 public class SearchService {
@@ -51,11 +54,14 @@ public class SearchService {
         String titleContains = request.titleContainsOrNull();
         List<String> tags = request.tagsOrEmpty();
         List<String> keywords = request.keywordsOrEmpty();
+        List<String> terms = LexicalScore.queryTerms(request.query());
         if (!request.hybridOrDefault()) {
             return store.findNearest(queryVector, request.limitOrDefault(),
-                    request.offsetOrDefault(), titleContains, tags, keywords);
+                            request.offsetOrDefault(), titleContains, tags, keywords).stream()
+                    .map(hit -> withSnippet(hit, terms))
+                    .toList();
         }
-        return hybridSearch(request, queryVector, titleContains, tags, keywords);
+        return hybridSearch(request, queryVector, titleContains, tags, keywords, terms);
     }
 
     /**
@@ -64,13 +70,12 @@ public class SearchService {
      * rather than of the vector ranking.
      */
     private List<SearchHit> hybridSearch(SearchRequest request, float[] queryVector,
-            String titleContains, List<String> tags, List<String> keywords) {
+            String titleContains, List<String> tags, List<String> keywords, List<String> terms) {
         int limit = request.limitOrDefault();
         int offset = request.offsetOrDefault();
         int window = Math.min(MAX_CANDIDATES, (offset + limit) * CANDIDATE_OVERSAMPLE);
-        List<String> terms = LexicalScore.queryTerms(request.query());
         return store.findNearest(queryVector, window, 0, titleContains, tags, keywords).stream()
-                .map(hit -> blend(hit, terms))
+                .map(hit -> withSnippet(blend(hit, terms), terms))
                 .sorted(HYBRID_ORDER)
                 .skip(offset)
                 .limit(limit)
@@ -81,6 +86,12 @@ public class SearchService {
         double lexical = LexicalScore.overlap(terms, hit.content());
         double blended = VECTOR_WEIGHT * hit.vectorScore() + (1 - VECTOR_WEIGHT) * lexical;
         return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
-                hit.keywords(), blended, hit.vectorScore(), lexical);
+                hit.keywords(), blended, hit.vectorScore(), lexical, hit.snippet());
+    }
+
+    private static SearchHit withSnippet(SearchHit hit, List<String> terms) {
+        return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
+                hit.keywords(), hit.score(), hit.vectorScore(), hit.lexicalScore(),
+                SnippetExtractor.of(hit.content(), terms));
     }
 }

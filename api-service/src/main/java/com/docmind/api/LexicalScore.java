@@ -51,23 +51,31 @@ final class LexicalScore {
         return List.copyOf(terms);
     }
 
+    /** The subset of {@code terms} present as whole words in {@code text}, in term order. */
+    static List<String> presentTerms(List<String> terms, String text) {
+        if (terms == null || terms.isEmpty() || text == null || text.isEmpty()) {
+            return List.of();
+        }
+        Set<String> words = words(text);
+        return terms.stream().filter(words::contains).toList();
+    }
+
     /** Share of {@code terms} that appear as whole words in {@code text}, from 0 to 1. */
     static double overlap(List<String> terms, String text) {
-        if (terms == null || terms.isEmpty() || text == null || text.isEmpty()) {
+        if (terms == null || terms.isEmpty()) {
             return 0.0;
         }
+        return (double) presentTerms(terms, text).size() / terms.size();
+    }
+
+    /** Distinct lowercase words of {@code text}. */
+    private static Set<String> words(String text) {
         Set<String> words = new LinkedHashSet<>();
         for (String token : SEPARATORS.split(text.toLowerCase(Locale.ROOT))) {
             if (!token.isEmpty()) {
                 words.add(token);
             }
         }
-        int found = 0;
-        for (String term : terms) {
-            if (words.contains(term)) {
-                found++;
-            }
-        }
-        return (double) found / terms.size();
+        return words;
     }
 }

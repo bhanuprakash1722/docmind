@@ -64,6 +64,22 @@ class SearchControllerTest {
     }
 
     @Test
+    void hitsCarryTheirSnippet() throws Exception {
+        UUID docId = UUID.randomUUID();
+        when(service.search(any(SearchRequest.class))).thenReturn(List.of(
+                new SearchHit(docId, "Kafka notes", 0, "Consumers read events.", List.of(),
+                        0.9, 0.9, 0.0, new Snippet("Consumers read events.",
+                                List.of("consumers")))));
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"consumers\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].snippet.text").value("Consumers read events."))
+                .andExpect(jsonPath("$[0].snippet.terms[0]").value("consumers"));
+    }
+
+    @Test
     void limitIsOptional() throws Exception {
         when(service.search(any(SearchRequest.class))).thenReturn(List.of());
 
