@@ -1,5 +1,6 @@
 package com.docmind.api;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import java.sql.ResultSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -165,5 +167,48 @@ class SearchStoreSqlTest {
         assertEquals("{\"a\\\"b\"}", SearchStore.toArrayLiteral(List.of("a\"b")));
         assertEquals("{\"back\\\\slash\"}", SearchStore.toArrayLiteral(List.of("back\\slash")));
         assertEquals("{}", SearchStore.toArrayLiteral(List.of()));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void findEmbeddingReadsTheStoredVectorAsText() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of("[0.5,-1.0]"));
+
+        UUID documentId = UUID.randomUUID();
+        Optional<float[]> vector = store.findEmbedding(documentId, 3);
+
+        assertArrayEquals(new float[] {0.5f, -1f}, vector.orElseThrow(), 1e-6f);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), eq(documentId), eq(3));
+        assertTrue(sql.getValue().contains("embedding::text"), "the vector comes back as text");
+        assertTrue(sql.getValue().contains("IS NOT NULL"), "an unembedded chunk has no vector");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void findEmbeddingIsEmptyWhenTheChunkIsMissing() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+
+        assertTrue(store.findEmbedding(UUID.randomUUID(), 0).isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void findNearestExcludingLeavesTheAnchorChunkOut() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+
+        UUID documentId = UUID.randomUUID();
+        store.findNearestExcluding(new float[] {1f}, documentId, 2, 4);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class),
+                eq("[1.0]"), eq(documentId), eq(2), eq("[1.0]"), eq(4));
+        String issued = sql.getValue();
+        assertTrue(issued.contains("NOT (c.document_id = ? AND c.chunk_index = ?)"),
+                "a chunk must not be its own neighbour");
+        assertTrue(issued.contains("ORDER BY c.embedding <=> ?::vector LIMIT ?"));
     }
 }

@@ -1,12 +1,17 @@
 package com.docmind.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -189,5 +194,28 @@ class SearchServiceTest {
                 true)).get(0);
 
         assertEquals("Kafka tracks offsets per group.", hit.snippet().text());
+    }
+
+    @Test
+    void relatedUsesTheChunksOwnEmbeddingAndLeavesItOut() {
+        UUID documentId = UUID.randomUUID();
+        float[] vector = new float[384];
+        vector[3] = 0.25f;
+        when(store.findEmbedding(documentId, 1)).thenReturn(Optional.of(vector));
+        List<SearchHit> neighbours = List.of(
+                new SearchHit(UUID.randomUUID(), "Other doc", 0, "related text", 0.8));
+        when(store.findNearestExcluding(vector, documentId, 1, 5)).thenReturn(neighbours);
+
+        assertEquals(neighbours, service.related(documentId, 1, 5));
+        verify(store).findNearestExcluding(vector, documentId, 1, 5);
+    }
+
+    @Test
+    void relatedFailsWhenTheChunkHasNoEmbedding() {
+        UUID documentId = UUID.randomUUID();
+        when(store.findEmbedding(documentId, 0)).thenReturn(Optional.empty());
+
+        assertThrows(ChunkNotIndexedException.class, () -> service.related(documentId, 0, 5));
+        verify(store, never()).findNearestExcluding(any(), any(), anyInt(), anyInt());
     }
 }

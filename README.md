@@ -9,6 +9,17 @@ Two Spring Boot services:
 
 ## Status
 
+Day 22: "more like this". `GET /api/documents/{documentId}/chunks/{chunkIndex}/related?limit=5`
+returns the chunks nearest to one stored chunk by its own embedding, with the anchor chunk
+left out, so related material can be followed without writing a query. The lookup reads the
+chunk's vector back from `chunks.embedding` as text, parses it, and runs the same cosine
+query with the anchor excluded. A chunk that is missing or not yet embedded answers 404
+`chunk_not_indexed`; a bad `limit` or a negative chunk index answers 400 naming the field.
+Related hits carry no snippet, because there is no query text for one to match. Covered by
+SQL-contract and vector-parsing unit tests, service tests for the embedding lookup and the
+missing-chunk case, and a controller slice test over the 200, 404 and 400 paths. 172 tests
+in `mvn verify`.
+
 Day 21: snippets. Every search hit now carries a `snippet`: the sentence of the chunk that
 covers most of the query's content words, plus the words it matched, so a result can be
 scanned instead of read in full. Extractive and deterministic, no model involved: sentences
@@ -108,6 +119,9 @@ curl -X POST localhost:8081/api/search \
 curl -s -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
+
+# more like this: the chunks nearest to one stored chunk (use a document id from the list above)
+curl "localhost:8081/api/documents/<document-id>/chunks/0/related?limit=5"
 
 # health and the embedding latency metric:
 curl localhost:8081/actuator/health

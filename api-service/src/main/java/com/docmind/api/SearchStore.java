@@ -3,6 +3,7 @@ package com.docmind.api;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -81,6 +82,37 @@ public class SearchStore {
         return jdbc.query(sql.toString(), HIT_MAPPER, params.toArray());
     }
 
+    /**
+     * The stored embedding of one chunk; empty when the chunk is missing or not embedded
+     * yet. The "more like this" lookup uses it as the query vector.
+     */
+    public Optional<float[]> findEmbedding(UUID documentId, int chunkIndex) {
+        List<String> rows = jdbc.query(
+                "SELECT c.embedding::text AS embedding FROM chunks c "
+                        + "WHERE c.document_id = ? AND c.chunk_index = ? "
+                        + "AND c.embedding IS NOT NULL",
+                (rs, rowNum) -> rs.getString("embedding"),
+                documentId, chunkIndex);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(parseVector(rows.get(0)));
+    }
+
+    /**
+     * Chunks nearest to {@code queryVector}, skipping the anchor chunk itself, so a
+     * "more like this" result never contains the chunk it started from.
+     */
+    public List<SearchHit> findNearestExcluding(float[] queryVector, UUID documentId,
+            int chunkIndex, int limit) {
+        String literal = toVectorLiteral(queryVector);
+        return jdbc.query(
+                "SELECT c.document_id, d.title, c.chunk_index, c.content, c.keywords, "
+                        + "1 - (c.embedding <=> ?::vector) AS score "
+                        + "FROM chunks c JOIN documents d ON d.id = c.document_id "
+                        + "WHERE c.embedding IS NOT NULL "
+                        + "AND NOT (c.document_id = ? AND c.chunk_index = ?) "
+                        + "ORDER BY c.embedding <=> ?::vector LIMIT ?",
+                HIT_MAPPER, literal, documentId, chunkIndex, literal, limit);
+    }
+
     /** The chunk's keyword tags as a list; a missing or null array reads as empty. */
     private static List<String> keywords(java.sql.ResultSet rs) throws java.sql.SQLException {
         java.sql.Array array = rs.getArray("keywords");
@@ -112,6 +144,26 @@ public class SearchStore {
             sb.append('"');
         }
         return sb.append('}').toString();
+    }
+
+    /** pgvector text format back to floats: "[0.1,0.2]" becomes {0.1f, 0.2f}. */
+    static float[] parseVector(String literal) {
+        String body = literal.trim();
+        if (body.startsWith("[")) {
+            body = body.substring(1);
+        }
+        if (body.endsWith("]")) {
+            body = body.substring(0, body.length() - 1);
+        }
+        if (body.isBlank()) {
+            return new float[0];
+        }
+        String[] parts = body.split(",");
+        float[] vector = new float[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            vector[i] = Float.parseFloat(parts[i].trim());
+        }
+        return vector;
     }
 
     /** pgvector text format, e.g. [0.1,0.2,0.3]. */

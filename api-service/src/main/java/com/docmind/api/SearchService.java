@@ -2,6 +2,7 @@ package com.docmind.api;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /**
@@ -62,6 +63,17 @@ public class SearchService {
                     .toList();
         }
         return hybridSearch(request, queryVector, titleContains, tags, keywords, terms);
+    }
+
+    /**
+     * "More like this": the chunks closest to one stored chunk by its own embedding, with
+     * the anchor chunk left out. Related hits carry no snippet, because there is no query
+     * text for a snippet to match.
+     */
+    public List<SearchHit> related(UUID documentId, int chunkIndex, int limit) {
+        float[] vector = store.findEmbedding(documentId, chunkIndex)
+                .orElseThrow(() -> new ChunkNotIndexedException(documentId, chunkIndex));
+        return store.findNearestExcluding(vector, documentId, chunkIndex, limit);
     }
 
     /**

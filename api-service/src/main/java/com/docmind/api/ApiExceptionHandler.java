@@ -17,6 +17,18 @@ public class ApiExceptionHandler {
                 .body(ApiError.of("document_not_found", ex.getMessage()));
     }
 
+    @ExceptionHandler(ChunkNotIndexedException.class)
+    public ResponseEntity<ApiError> chunkNotIndexed(ChunkNotIndexedException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("chunk_not_indexed", ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ApiError> invalidRequest(InvalidRequestException ex) {
+        return ResponseEntity.badRequest()
+                .body(ApiError.validation(Map.of(ex.getField(), ex.getMessage())));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> validationFailed(MethodArgumentNotValidException ex) {
         Map<String, String> fields = new LinkedHashMap<>();

@@ -52,3 +52,6 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
 - Each hit carries a snippet: the chunk sentence covering most of the query's content words,
   chosen by `SnippetExtractor` in memory after the ranking, with the matched words listed
   in `snippet.terms`. Nothing is generated and nothing is stored.
+- "More like this" reads a chunk's own embedding back from its row, parses the pgvector text
+  and reruns the cosine query with the anchor chunk excluded, so related material needs no
+  query text and no extra table.
