@@ -55,3 +55,5 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
 - "More like this" reads a chunk's own embedding back from its row, parses the pgvector text
   and reruns the cosine query with the anchor chunk excluded, so related material needs no
   query text and no extra table.
+- The chunk listing reads a document's chunks in order with a preview, their keyword tags and
+  an embedded flag; it is how a client finds the chunk index for a related lookup.

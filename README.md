@@ -9,6 +9,14 @@ Two Spring Boot services:
 
 ## Status
 
+Day 23: chunk listing. `GET /api/documents/{documentId}/chunks` returns a document's chunks in
+order, each with its index, a 160-character preview cut at a word boundary, the character
+length, the keyword tags the indexer extracted, and whether the embedding exists yet. It is
+how a client finds the chunk index that the "more like this" endpoint needs. An unknown
+document answers 404 `document_not_found`; a known document that has not been indexed yet
+answers an empty list. Covered by unit tests of the preview rules, the SQL contract and row
+mapping, the service's 404 path, and a controller slice test. 187 tests in `mvn verify`.
+
 Day 22: "more like this". `GET /api/documents/{documentId}/chunks/{chunkIndex}/related?limit=5`
 returns the chunks nearest to one stored chunk by its own embedding, with the anchor chunk
 left out, so related material can be followed without writing a query. The lookup reads the
@@ -119,6 +127,9 @@ curl -X POST localhost:8081/api/search \
 curl -s -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
+
+# what a document was split into: index, preview, keywords and whether it is embedded yet
+curl localhost:8081/api/documents/<document-id>/chunks
 
 # more like this: the chunks nearest to one stored chunk (use a document id from the list above)
 curl "localhost:8081/api/documents/<document-id>/chunks/0/related?limit=5"

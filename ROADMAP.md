@@ -31,3 +31,4 @@ One meaningful step per day.
 20. [done, Day 20] Keyword filter on search: chunk-level keyword tags, any-of matching, GIN index
 21. [done, Day 21] Snippets: the best-matching sentence per hit, with the query words it matched
 22. [done, Day 22] "More like this": the chunks nearest to a stored chunk by its own embedding
+23. [done, Day 23] Chunk listing: GET /api/documents/{id}/chunks with preview, keywords and embedded flag
