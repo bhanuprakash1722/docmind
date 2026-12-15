@@ -50,6 +50,27 @@ class DocumentControllerTest {
     }
 
     @Test
+    void reindexAnswers202WithTheDocumentId() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(service.reindex(id)).thenReturn(ReindexResponse.requested(id));
+
+        mockMvc.perform(post("/api/documents/" + id + "/reindex"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.documentId").value(id.toString()))
+                .andExpect(jsonPath("$.status").value("requested"));
+    }
+
+    @Test
+    void reindexOfAnUnknownDocumentIsNotFound() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(service.reindex(id)).thenThrow(new DocumentNotFoundException(id));
+
+        mockMvc.perform(post("/api/documents/" + id + "/reindex"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("document_not_found"));
+    }
+
+    @Test
     void listReturnsDocuments() throws Exception {
         UUID id = UUID.randomUUID();
         when(service.list()).thenReturn(List.of(new DocumentResponse(id, "a", "one", FIXED_TIME)));

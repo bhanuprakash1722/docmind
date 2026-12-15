@@ -37,6 +37,18 @@ public class DocumentService {
         return DocumentResponse.from(repository.save(document));
     }
 
+    /**
+     * Republishes the document-created event so the indexer re-chunks, re-embeds and
+     * re-tags the document. Indexing is idempotent on (document id, chunk index), so a
+     * repeat is safe. The publish itself is fire-and-forget, so this reports that the
+     * reindex was requested, not that it finished.
+     */
+    public ReindexResponse reindex(UUID id) {
+        Document document = find(id);
+        eventProducer.publishDocumentCreated(document);
+        return ReindexResponse.requested(document.getId());
+    }
+
     public void delete(UUID id) {
         repository.delete(find(id));
     }

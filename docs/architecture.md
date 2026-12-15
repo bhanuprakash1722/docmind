@@ -57,3 +57,6 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
   query text and no extra table.
 - The chunk listing reads a document's chunks in order with a preview, their keyword tags and
   an embedded flag; it is how a client finds the chunk index for a related lookup.
+- `POST /api/documents/{id}/reindex` republishes the same document-created event; the indexer's
+  idempotent upsert makes a repeat safe, so a failed indexing run is retried without
+  recreating the document.

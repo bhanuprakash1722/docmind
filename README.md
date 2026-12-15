@@ -9,6 +9,15 @@ Two Spring Boot services:
 
 ## Status
 
+Day 24: reindex endpoint. `POST /api/documents/{documentId}/reindex` republishes the
+document-created event, so a document whose indexing failed (broker down, indexer restarted
+mid-batch) can be retried without deleting and recreating it. Indexing is idempotent on
+(document id, chunk index), so a repeat rewrites the same rows instead of duplicating them.
+The answer is 202 with `{"documentId": "...", "status": "requested"}`: publishing is
+fire-and-forget and the work happens in the indexer-service, so the API does not claim the
+chunks are ready. An unknown document is 404 `document_not_found`. Covered by service and
+controller tests. 191 tests in `mvn verify`.
+
 Day 23: chunk listing. `GET /api/documents/{documentId}/chunks` returns a document's chunks in
 order, each with its index, a 160-character preview cut at a word boundary, the character
 length, the keyword tags the indexer extracted, and whether the embedding exists yet. It is
@@ -127,6 +136,9 @@ curl -X POST localhost:8081/api/search \
 curl -s -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
+
+# retry indexing for one document: republishes the document-created event
+curl -X POST localhost:8081/api/documents/<document-id>/reindex
 
 # what a document was split into: index, preview, keywords and whether it is embedded yet
 curl localhost:8081/api/documents/<document-id>/chunks

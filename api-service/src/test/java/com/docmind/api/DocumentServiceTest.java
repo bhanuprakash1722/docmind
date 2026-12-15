@@ -135,6 +135,28 @@ class DocumentServiceTest {
     }
 
     @Test
+    void reindexRepublishesTheEventForAKnownDocument() {
+        Document stored = new Document("a", "one");
+        when(repository.findById(stored.getId())).thenReturn(Optional.of(stored));
+
+        ReindexResponse response = service.reindex(stored.getId());
+
+        assertEquals(stored.getId(), response.documentId());
+        assertEquals("requested", response.status(),
+                "the indexer does the work, so the API only reports the request");
+        verify(eventProducer).publishDocumentCreated(stored);
+    }
+
+    @Test
+    void reindexThrowsWhenTheDocumentIsMissing() {
+        UUID id = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.empty());
+
+        assertThrows(DocumentNotFoundException.class, () -> service.reindex(id));
+        verify(eventProducer, never()).publishDocumentCreated(any(Document.class));
+    }
+
+    @Test
     void deleteRemovesExistingDocument() {
         Document stored = new Document("a", "one");
         when(repository.findById(stored.getId())).thenReturn(Optional.of(stored));

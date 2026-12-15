@@ -32,3 +32,4 @@ One meaningful step per day.
 21. [done, Day 21] Snippets: the best-matching sentence per hit, with the query words it matched
 22. [done, Day 22] "More like this": the chunks nearest to a stored chunk by its own embedding
 23. [done, Day 23] Chunk listing: GET /api/documents/{id}/chunks with preview, keywords and embedded flag
+24. [done, Day 24] Reindex endpoint: republish document-created so a document that failed to index can be retried

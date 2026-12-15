@@ -45,6 +45,11 @@ public class DocumentController {
         return service.update(id, request);
     }
 
+    @PostMapping("/{id}/reindex")
+    public ResponseEntity<ReindexResponse> reindex(@PathVariable UUID id) {
+        return ResponseEntity.accepted().body(service.reindex(id));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         service.delete(id);
