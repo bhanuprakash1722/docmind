@@ -9,6 +9,20 @@ Two Spring Boot services:
 
 ## Status
 
+Day 25: keyword search mode. `POST /api/search` takes `mode`: `semantic` (the default, cosine
+similarity), `hybrid`, or `keyword`. Keyword mode skips the embedding entirely and ranks chunks
+by the share of the query's content words they contain, so a document that has not been
+indexed yet is still searchable. The SQL side matches any of the terms with a
+case-insensitive substring test and no embedding filter, the ranking happens in Java with the
+same whole-word scorer hybrid search uses, and the page is taken after ranking. `hybrid: true`
+keeps working as a shortcut for `mode: "hybrid"`; an explicit `mode` wins, and an unknown
+mode is a 400 naming the field. A query with no content words left after stopword removal
+matches nothing rather than everything. The substring match has no index behind it: at this
+size that is a scan over the chunks table, and a tsvector/GIN index is the next step if it
+matters. Covered by tests of the mode resolution, the keyword SQL contract (any-term match,
+no embedding requirement, no ordering in SQL), ranking and paging, and the empty-term case.
+200 tests in `mvn verify`.
+
 Day 24: reindex endpoint. `POST /api/documents/{documentId}/reindex` republishes the
 document-created event, so a document whose indexing failed (broker down, indexer restarted
 mid-batch) can be retried without deleting and recreating it. Indexing is idempotent on
@@ -136,6 +150,11 @@ curl -X POST localhost:8081/api/search \
 curl -s -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
+
+# keyword mode: rank by exact words, no embedding needed (works before indexing finishes)
+curl -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?","mode":"keyword"}'
 
 # retry indexing for one document: republishes the document-created event
 curl -X POST localhost:8081/api/documents/<document-id>/reindex

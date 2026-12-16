@@ -80,6 +80,22 @@ class SearchControllerTest {
     }
 
     @Test
+    void modeIsBound() throws Exception {
+        when(service.search(any(SearchRequest.class))).thenReturn(List.of());
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"mode\":\"keyword\"}"))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<SearchRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(SearchRequest.class);
+        org.mockito.Mockito.verify(service).search(captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(SearchMode.KEYWORD,
+                captor.getValue().modeOrDefault());
+    }
+
+    @Test
     void limitIsOptional() throws Exception {
         when(service.search(any(SearchRequest.class))).thenReturn(List.of());
 

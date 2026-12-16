@@ -211,4 +211,34 @@ class SearchStoreSqlTest {
                 "a chunk must not be its own neighbour");
         assertTrue(issued.contains("ORDER BY c.embedding <=> ?::vector LIMIT ?"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void keywordQueryMatchesAnyTermWithoutRequiringAnEmbedding() {
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of());
+
+        store.findByKeywords(List.of("kafka", "events"), 20, "notes", List.of("ai"),
+                List.of("kafka"));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class),
+                eq("%kafka%"), eq("%events%"), eq("%notes%"), eq("ai"), eq("{\"kafka\"}"), eq(20));
+        String issued = sql.getValue();
+        assertTrue(issued.contains("LOWER(c.content) LIKE ? ESCAPE '\\'"),
+                "terms match case-insensitively");
+        assertTrue(issued.contains(" OR "), "a chunk qualifies when it holds any one term");
+        assertFalse(issued.contains("c.embedding IS NOT NULL"),
+                "keyword search must also find chunks that are not embedded yet");
+        assertFalse(issued.contains("ORDER BY"), "ranking happens in Java, not in SQL");
+        assertTrue(issued.contains("LIMIT ?"), "the window is bounded");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void keywordQueryWithoutTermsReadsNothing() {
+        assertEquals(List.of(), store.findByKeywords(List.of(), 20, null, List.of(), List.of()));
+        verify(jdbc, org.mockito.Mockito.never()).query(anyString(), any(RowMapper.class),
+                any(Object[].class));
+    }
 }

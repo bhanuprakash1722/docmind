@@ -3,6 +3,7 @@ package com.docmind.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -36,6 +37,33 @@ class SearchRequestTest {
         assertFalse(new SearchRequest("q", 5, null, null, null).hybridOrDefault());
         assertFalse(new SearchRequest("q", 5, null, null, null, null).hybridOrDefault());
         assertTrue(new SearchRequest("q", 5, null, null, null, true).hybridOrDefault());
+    }
+
+    @Test
+    void modeDefaultsToSemanticAndHonoursTheHybridShortcut() {
+        assertEquals(SearchMode.SEMANTIC, new SearchRequest("q", null).modeOrDefault());
+        assertEquals(SearchMode.HYBRID, new SearchRequest("q", 5, null, null, null, true)
+                .modeOrDefault());
+        assertEquals(SearchMode.KEYWORD, new SearchRequest("q", 5, null, null, null, null, null,
+                "keyword").modeOrDefault());
+        assertEquals(SearchMode.SEMANTIC, new SearchRequest("q", 5, null, null, null, null, null,
+                " SEMANTIC ").modeOrDefault());
+    }
+
+    @Test
+    void anExplicitModeWinsOverTheHybridShortcut() {
+        SearchRequest request = new SearchRequest("q", 5, null, null, null, true, null, "keyword");
+
+        assertEquals(SearchMode.KEYWORD, request.modeOrDefault());
+    }
+
+    @Test
+    void anUnknownModeIsRejected() {
+        SearchRequest request = new SearchRequest("q", 5, null, null, null, null, null, "fuzzy");
+
+        InvalidRequestException error = assertThrows(InvalidRequestException.class,
+                request::modeOrDefault);
+        assertEquals("mode", error.getField());
     }
 
     @Test

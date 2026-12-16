@@ -218,4 +218,52 @@ class SearchServiceTest {
         assertThrows(ChunkNotIndexedException.class, () -> service.related(documentId, 0, 5));
         verify(store, never()).findNearestExcluding(any(), any(), anyInt(), anyInt());
     }
+
+    @Test
+    void keywordModeRanksByWordOverlapWithoutEmbeddingTheQuery() {
+        UUID best = UUID.randomUUID();
+        UUID partial = UUID.randomUUID();
+        when(store.findByKeywords(List.of("consumers", "read", "events"), 8, null, List.of(),
+                List.of())).thenReturn(List.of(
+                new SearchHit(partial, "B", 0, "consumers only", 0.0),
+                new SearchHit(best, "A", 0, "consumers read events here", 0.0)));
+
+        List<SearchHit> hits = service.search(new SearchRequest("how do consumers read events", 2,
+                null, null, null, null, null, "keyword"));
+
+        assertEquals(2, hits.size());
+        assertEquals(best, hits.get(0).documentId());
+        assertEquals(1.0, hits.get(0).score(), 1e-9);
+        assertEquals(1.0, hits.get(0).lexicalScore(), 1e-9);
+        assertEquals(0.0, hits.get(0).vectorScore(), 1e-9, "no vector is involved in keyword mode");
+        assertEquals(1.0 / 3.0, hits.get(1).score(), 1e-9);
+        verify(embedder, never()).embed(any());
+    }
+
+    @Test
+    void keywordModePagesAfterRanking() {
+        UUID both = UUID.randomUUID();
+        UUID one = UUID.randomUUID();
+        when(store.findByKeywords(List.of("kafka", "offsets"), 8, null, List.of(), List.of()))
+                .thenReturn(List.of(
+                        new SearchHit(one, "A", 0, "kafka only", 0.0),
+                        new SearchHit(both, "B", 0, "kafka offsets", 0.0)));
+
+        List<SearchHit> hits = service.search(new SearchRequest("kafka offsets", 1, 1, null, null,
+                null, null, "keyword"));
+
+        assertEquals(1, hits.size());
+        assertEquals(one, hits.get(0).documentId(),
+                "the weaker overlap is second, and offset 1 takes the second row");
+    }
+
+    @Test
+    void keywordModeWithNoContentWordsMatchesNothing() {
+        List<SearchHit> hits = service.search(new SearchRequest("how do i do it", 5, null, null,
+                null, null, null, "keyword"));
+
+        assertEquals(List.of(), hits);
+        verify(store, never()).findByKeywords(any(), anyInt(), any(), any(), any());
+        verify(embedder, never()).embed(any());
+    }
 }

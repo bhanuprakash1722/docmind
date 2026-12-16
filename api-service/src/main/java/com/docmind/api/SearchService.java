@@ -20,6 +20,9 @@ import org.springframework.stereotype.Service;
  * chunks that use the query's exact words but sit a little further away in embedding
  * space, which is the case lexical scoring recovers.
  *
+ * <p>{@code mode: "keyword"} skips the embedding and ranks by word overlap alone, which also
+ * reaches chunks that have not been indexed yet.
+ *
  * <p>Every hit comes back with a snippet: the chunk sentence that best covers the query's
  * content words, so a caller can show why the hit matched.
  */
@@ -51,18 +54,43 @@ public class SearchService {
     }
 
     public List<SearchHit> search(SearchRequest request) {
-        float[] queryVector = embedder.embed(request.query());
+        SearchMode mode = request.modeOrDefault();
         String titleContains = request.titleContainsOrNull();
         List<String> tags = request.tagsOrEmpty();
         List<String> keywords = request.keywordsOrEmpty();
         List<String> terms = LexicalScore.queryTerms(request.query());
-        if (!request.hybridOrDefault()) {
-            return store.findNearest(queryVector, request.limitOrDefault(),
-                            request.offsetOrDefault(), titleContains, tags, keywords).stream()
-                    .map(hit -> withSnippet(hit, terms))
-                    .toList();
+        if (mode == SearchMode.KEYWORD) {
+            return keywordSearch(request, terms, titleContains, tags, keywords);
         }
-        return hybridSearch(request, queryVector, titleContains, tags, keywords, terms);
+        float[] queryVector = embedder.embed(request.query());
+        if (mode == SearchMode.HYBRID) {
+            return hybridSearch(request, queryVector, titleContains, tags, keywords, terms);
+        }
+        return store.findNearest(queryVector, request.limitOrDefault(),
+                        request.offsetOrDefault(), titleContains, tags, keywords).stream()
+                .map(hit -> withSnippet(hit, terms))
+                .toList();
+    }
+
+    /**
+     * Word-overlap search: no embedding is computed, so chunks that are not indexed yet are
+     * searchable too. A query with no content words left after stopword removal matches
+     * nothing rather than everything.
+     */
+    private List<SearchHit> keywordSearch(SearchRequest request, List<String> terms,
+            String titleContains, List<String> tags, List<String> keywords) {
+        if (terms.isEmpty()) {
+            return List.of();
+        }
+        int limit = request.limitOrDefault();
+        int offset = request.offsetOrDefault();
+        int window = Math.min(MAX_CANDIDATES, (offset + limit) * CANDIDATE_OVERSAMPLE);
+        return store.findByKeywords(terms, window, titleContains, tags, keywords).stream()
+                .map(hit -> withKeywordScore(hit, terms))
+                .sorted(HYBRID_ORDER)
+                .skip(offset)
+                .limit(limit)
+                .toList();
     }
 
     /**
@@ -99,6 +127,13 @@ public class SearchService {
         double blended = VECTOR_WEIGHT * hit.vectorScore() + (1 - VECTOR_WEIGHT) * lexical;
         return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
                 hit.keywords(), blended, hit.vectorScore(), lexical, hit.snippet());
+    }
+
+    /** Keyword mode: the score is the word-overlap share, and no vector is involved. */
+    private static SearchHit withKeywordScore(SearchHit hit, List<String> terms) {
+        double overlap = LexicalScore.overlap(terms, hit.content());
+        return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
+                hit.keywords(), overlap, 0.0, overlap, SnippetExtractor.of(hit.content(), terms));
     }
 
     private static SearchHit withSnippet(SearchHit hit, List<String> terms) {

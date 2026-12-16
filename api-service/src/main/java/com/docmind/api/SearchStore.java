@@ -83,6 +83,50 @@ public class SearchStore {
     }
 
     /**
+     * Chunks whose text contains at least one of {@code terms} (case-insensitive substring),
+     * narrowed by the same title/tag/keyword filters as search. No embedding is required, so
+     * a chunk that has not been indexed yet can still be found. Nothing is ranked here: the
+     * caller scores the window it gets back.
+     */
+    public List<SearchHit> findByKeywords(List<String> terms, int limit, String titleContains,
+            List<String> tags, List<String> keywords) {
+        if (terms == null || terms.isEmpty()) {
+            return List.of();
+        }
+        StringBuilder sql = new StringBuilder(
+                "SELECT c.document_id, d.title, c.chunk_index, c.content, c.keywords, "
+                        + "0.0 AS score "
+                        + "FROM chunks c JOIN documents d ON d.id = c.document_id WHERE (");
+        List<Object> params = new ArrayList<>();
+        for (int i = 0; i < terms.size(); i++) {
+            if (i > 0) {
+                sql.append(" OR ");
+            }
+            sql.append("LOWER(c.content) LIKE ? ESCAPE '\\'");
+            params.add("%" + escapeLike(terms.get(i)) + "%");
+        }
+        sql.append(") ");
+        if (titleContains != null) {
+            sql.append("AND LOWER(d.title) LIKE ? ESCAPE '\\' ");
+            params.add("%" + escapeLike(titleContains) + "%");
+        }
+        if (tags != null && !tags.isEmpty()) {
+            sql.append("AND EXISTS (SELECT 1 FROM document_tags t "
+                            + "WHERE t.document_id = d.id AND t.tag IN (")
+                    .append(String.join(", ", Collections.nCopies(tags.size(), "?")))
+                    .append(")) ");
+            params.addAll(tags);
+        }
+        if (keywords != null && !keywords.isEmpty()) {
+            sql.append("AND c.keywords && ?::text[] ");
+            params.add(toArrayLiteral(keywords));
+        }
+        sql.append("LIMIT ?");
+        params.add(limit);
+        return jdbc.query(sql.toString(), HIT_MAPPER, params.toArray());
+    }
+
+    /**
      * The stored embedding of one chunk; empty when the chunk is missing or not embedded
      * yet. The "more like this" lookup uses it as the query vector.
      */

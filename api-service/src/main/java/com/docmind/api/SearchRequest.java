@@ -15,8 +15,10 @@ import java.util.Locale;
  * carrying at least one of the listed keyword tags (the extractive keywords the indexer
  * stores per chunk). Tags and keywords are matched case-insensitively.
  *
- * <p>{@code hybrid} (default false) switches from pure vector ranking to a blend of
- * vector similarity and lexical overlap with the query.
+ * <p>{@code mode} picks how hits are ranked: {@code semantic} (the default) by embedding
+ * similarity, {@code hybrid} by a blend of similarity and word overlap, or {@code keyword}
+ * by word overlap alone, which also finds chunks that are not embedded yet. {@code hybrid}
+ * stays supported as a shortcut for {@code mode: "hybrid"}; an explicit {@code mode} wins.
  */
 public record SearchRequest(
         @NotBlank @Size(max = 1_000) String query,
@@ -25,22 +27,28 @@ public record SearchRequest(
         @Size(max = 200) String titleContains,
         @Size(max = 20) List<@NotBlank @Size(max = 50) String> tags,
         Boolean hybrid,
-        @Size(max = 10) List<@NotBlank @Size(max = 50) String> keywords) {
+        @Size(max = 10) List<@NotBlank @Size(max = 50) String> keywords,
+        @Size(max = 20) String mode) {
 
     public static final int DEFAULT_LIMIT = 5;
 
     public SearchRequest(String query, Integer limit) {
-        this(query, limit, null, null, null, null, null);
+        this(query, limit, null, null, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags) {
-        this(query, limit, offset, titleContains, tags, null, null);
+        this(query, limit, offset, titleContains, tags, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags, Boolean hybrid) {
-        this(query, limit, offset, titleContains, tags, hybrid, null);
+        this(query, limit, offset, titleContains, tags, hybrid, null, null);
+    }
+
+    public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
+            List<String> tags, Boolean hybrid, List<String> keywords) {
+        this(query, limit, offset, titleContains, tags, hybrid, keywords, null);
     }
 
     public int limitOrDefault() {
@@ -53,6 +61,18 @@ public record SearchRequest(
 
     public boolean hybridOrDefault() {
         return Boolean.TRUE.equals(hybrid);
+    }
+
+    /**
+     * The ranking mode: an explicit {@code mode} when given, otherwise hybrid when the
+     * {@code hybrid} shortcut is set, otherwise semantic. An unknown mode name is a 400.
+     */
+    public SearchMode modeOrDefault() {
+        SearchMode explicit = SearchMode.parse(mode);
+        if (explicit != null) {
+            return explicit;
+        }
+        return hybridOrDefault() ? SearchMode.HYBRID : SearchMode.SEMANTIC;
     }
 
     /** Lowercased, trimmed title filter, or null when absent or blank. */
