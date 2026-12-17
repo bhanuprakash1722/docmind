@@ -34,3 +34,4 @@ One meaningful step per day.
 23. [done, Day 23] Chunk listing: GET /api/documents/{id}/chunks with preview, keywords and embedded flag
 24. [done, Day 24] Reindex endpoint: republish document-created so a document that failed to index can be retried
 25. [done, Day 25] Keyword search mode: rank by word overlap alone, so unindexed chunks are searchable
+26. [done, Day 26] Indexing progress on a single-document read: chunk and embedded-chunk counts

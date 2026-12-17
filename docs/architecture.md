@@ -63,3 +63,5 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
 - `mode: "keyword"` runs no embedding at all: PostgreSQL returns every chunk whose text holds
   any query term (a scan, no text index), and the service ranks that window in memory by
   word overlap, so chunks that are not indexed yet are still searchable.
+- A single-document read adds `indexing` (chunks, embeddedChunks, ready) from one aggregate
+  query over `chunks`; the list endpoint skips it rather than paying a count per document.

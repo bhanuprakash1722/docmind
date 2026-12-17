@@ -26,6 +26,9 @@ class DocumentServiceTest {
     @Mock
     private DocumentEventProducer eventProducer;
 
+    @Mock
+    private ChunkCountStore chunkCounts;
+
     @InjectMocks
     private DocumentService service;
 
@@ -92,6 +95,27 @@ class DocumentServiceTest {
 
         assertEquals(stored.getId(), response.id());
         assertEquals("one", response.body());
+    }
+
+    @Test
+    void getIncludesIndexingCounts() {
+        Document stored = new Document("a", "one");
+        when(repository.findById(stored.getId())).thenReturn(Optional.of(stored));
+        when(chunkCounts.countFor(stored.getId())).thenReturn(new DocumentIndexing(3, 3));
+
+        DocumentResponse response = service.get(stored.getId());
+
+        assertEquals(new DocumentIndexing(3, 3), response.indexing());
+    }
+
+    @Test
+    void listDoesNotPayForIndexingCounts() {
+        when(repository.findAll()).thenReturn(List.of(new Document("a", "one")));
+
+        List<DocumentResponse> documents = service.list();
+
+        assertEquals(null, documents.get(0).indexing(), "the list skips the per-document count");
+        verify(chunkCounts, never()).countFor(any());
     }
 
     @Test

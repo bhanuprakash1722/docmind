@@ -9,6 +9,15 @@ Two Spring Boot services:
 
 ## Status
 
+Day 26: indexing progress on a single document. `GET /api/documents/{id}` now carries
+`indexing`: `chunks`, `embeddedChunks` and `ready`, which is true when there is at least one
+chunk and every chunk is embedded. One aggregate query produces the counts, and it is what
+makes a reindex observable: ask for a reindex, then read the document. The list endpoint
+leaves the field out on purpose, because it would cost one count query per document, so it
+is null there. Covered by tests of the count query and its mapping, the ready rule, the
+service path that attaches the counts, and the controller payload for both get and list.
+208 tests in `mvn verify`.
+
 Day 25: keyword search mode. `POST /api/search` takes `mode`: `semantic` (the default, cosine
 similarity), `hybrid`, or `keyword`. Keyword mode skips the embedding entirely and ranks chunks
 by the share of the query's content words they contain, so a document that has not been
@@ -155,6 +164,9 @@ curl -s -X POST localhost:8081/api/search \
 curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","mode":"keyword"}'
+
+# one document with its indexing progress (chunks, embeddedChunks, ready):
+curl localhost:8081/api/documents/<document-id>
 
 # retry indexing for one document: republishes the document-created event
 curl -X POST localhost:8081/api/documents/<document-id>/reindex

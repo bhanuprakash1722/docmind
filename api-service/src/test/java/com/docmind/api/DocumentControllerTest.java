@@ -84,11 +84,25 @@ class DocumentControllerTest {
     @Test
     void getReturnsDocument() throws Exception {
         UUID id = UUID.randomUUID();
-        when(service.get(id)).thenReturn(new DocumentResponse(id, "a", "one", FIXED_TIME));
+        when(service.get(id)).thenReturn(new DocumentResponse(id, "a", "one", FIXED_TIME)
+                .withIndexing(new DocumentIndexing(2, 2)));
 
         mockMvc.perform(get("/api/documents/{id}", id))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(id.toString()));
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.indexing.chunks").value(2))
+                .andExpect(jsonPath("$.indexing.embeddedChunks").value(2))
+                .andExpect(jsonPath("$.indexing.ready").value(true));
+    }
+
+    @Test
+    void listLeavesIndexingOut() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(service.list()).thenReturn(List.of(new DocumentResponse(id, "a", "one", FIXED_TIME)));
+
+        mockMvc.perform(get("/api/documents"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].indexing").doesNotExist());
     }
 
     @Test

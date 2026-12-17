@@ -10,10 +10,13 @@ public class DocumentService {
 
     private final DocumentRepository repository;
     private final DocumentEventProducer eventProducer;
+    private final ChunkCountStore chunkCounts;
 
-    public DocumentService(DocumentRepository repository, DocumentEventProducer eventProducer) {
+    public DocumentService(DocumentRepository repository, DocumentEventProducer eventProducer,
+            ChunkCountStore chunkCounts) {
         this.repository = repository;
         this.eventProducer = eventProducer;
+        this.chunkCounts = chunkCounts;
     }
 
     public DocumentResponse create(DocumentRequest request) {
@@ -26,8 +29,10 @@ public class DocumentService {
         return repository.findAll().stream().map(DocumentResponse::from).toList();
     }
 
+    /** A single document, with how far its indexing has got. */
     public DocumentResponse get(UUID id) {
-        return DocumentResponse.from(find(id));
+        Document document = find(id);
+        return DocumentResponse.from(document).withIndexing(chunkCounts.countFor(id));
     }
 
     @Transactional
