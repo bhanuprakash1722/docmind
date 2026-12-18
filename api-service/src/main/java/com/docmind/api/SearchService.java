@@ -1,7 +1,9 @@
 package com.docmind.api;
 
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -66,10 +68,47 @@ public class SearchService {
         if (mode == SearchMode.HYBRID) {
             return hybridSearch(request, queryVector, titleContains, tags, keywords, terms);
         }
-        return store.findNearest(queryVector, request.limitOrDefault(),
-                        request.offsetOrDefault(), titleContains, tags, keywords).stream()
+        if (!request.groupByDocumentOrDefault()) {
+            // Nothing to collapse: let the database page the vector ranking directly.
+            return store.findNearest(queryVector, request.limitOrDefault(),
+                            request.offsetOrDefault(), titleContains, tags, keywords).stream()
+                    .map(hit -> withSnippet(hit, terms))
+                    .toList();
+        }
+        int window = window(request.offsetOrDefault(), request.limitOrDefault());
+        return page(store.findNearest(queryVector, window, 0, titleContains, tags, keywords).stream()
                 .map(hit -> withSnippet(hit, terms))
+                .sorted(HYBRID_ORDER)
+                .toList(), request);
+    }
+
+    /** Candidate window for in-memory ranking: oversampled, capped, and bounded. */
+    private static int window(int offset, int limit) {
+        return Math.min(MAX_CANDIDATES, (offset + limit) * CANDIDATE_OVERSAMPLE);
+    }
+
+    /**
+     * One page of an already ranked list. With {@code groupByDocument} only the best hit per
+     * document survives, so a page holds distinct documents instead of several chunks of the
+     * same one; the offset is applied after that collapse.
+     */
+    private static List<SearchHit> page(List<SearchHit> ranked, SearchRequest request) {
+        List<SearchHit> rows = request.groupByDocumentOrDefault()
+                ? firstHitPerDocument(ranked)
+                : ranked;
+        return rows.stream()
+                .skip(request.offsetOrDefault())
+                .limit(request.limitOrDefault())
                 .toList();
+    }
+
+    /** The first (best) hit of each document, in ranking order. */
+    private static List<SearchHit> firstHitPerDocument(List<SearchHit> ranked) {
+        Map<UUID, SearchHit> best = new LinkedHashMap<>();
+        for (SearchHit hit : ranked) {
+            best.putIfAbsent(hit.documentId(), hit);
+        }
+        return List.copyOf(best.values());
     }
 
     /**
@@ -82,15 +121,11 @@ public class SearchService {
         if (terms.isEmpty()) {
             return List.of();
         }
-        int limit = request.limitOrDefault();
-        int offset = request.offsetOrDefault();
-        int window = Math.min(MAX_CANDIDATES, (offset + limit) * CANDIDATE_OVERSAMPLE);
-        return store.findByKeywords(terms, window, titleContains, tags, keywords).stream()
+        int window = window(request.offsetOrDefault(), request.limitOrDefault());
+        return page(store.findByKeywords(terms, window, titleContains, tags, keywords).stream()
                 .map(hit -> withKeywordScore(hit, terms))
                 .sorted(HYBRID_ORDER)
-                .skip(offset)
-                .limit(limit)
-                .toList();
+                .toList(), request);
     }
 
     /**
@@ -111,15 +146,11 @@ public class SearchService {
      */
     private List<SearchHit> hybridSearch(SearchRequest request, float[] queryVector,
             String titleContains, List<String> tags, List<String> keywords, List<String> terms) {
-        int limit = request.limitOrDefault();
-        int offset = request.offsetOrDefault();
-        int window = Math.min(MAX_CANDIDATES, (offset + limit) * CANDIDATE_OVERSAMPLE);
-        return store.findNearest(queryVector, window, 0, titleContains, tags, keywords).stream()
+        int window = window(request.offsetOrDefault(), request.limitOrDefault());
+        return page(store.findNearest(queryVector, window, 0, titleContains, tags, keywords).stream()
                 .map(hit -> withSnippet(blend(hit, terms), terms))
                 .sorted(HYBRID_ORDER)
-                .skip(offset)
-                .limit(limit)
-                .toList();
+                .toList(), request);
     }
 
     private static SearchHit blend(SearchHit hit, List<String> terms) {

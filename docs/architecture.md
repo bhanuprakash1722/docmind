@@ -65,3 +65,6 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
   word overlap, so chunks that are not indexed yet are still searchable.
 - A single-document read adds `indexing` (chunks, embeddedChunks, ready) from one aggregate
   query over `chunks`; the list endpoint skips it rather than paying a count per document.
+- `groupByDocument` collapses the ranking to the best chunk per document before the offset is
+  applied; semantic search then reads a wider candidate window so the grouped page can
+  still be filled.

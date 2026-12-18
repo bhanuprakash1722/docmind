@@ -266,4 +266,66 @@ class SearchServiceTest {
         verify(store, never()).findByKeywords(any(), anyInt(), any(), any(), any());
         verify(embedder, never()).embed(any());
     }
+
+    @Test
+    void groupingKeepsOneHitPerDocumentAndPagesTheCollapsedList() {
+        float[] vector = new float[384];
+        when(embedder.embed("q")).thenReturn(vector);
+        UUID docA = UUID.randomUUID();
+        UUID docB = UUID.randomUUID();
+        when(store.findNearest(vector, 8, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(docA, "A", 0, "first chunk", 0.9),
+                new SearchHit(docA, "A", 1, "second chunk", 0.8),
+                new SearchHit(docB, "B", 0, "other doc", 0.7)));
+
+        List<SearchHit> hits = service.search(new SearchRequest("q", 2, null, null, null, null,
+                null, null, true));
+
+        assertEquals(2, hits.size());
+        assertEquals(List.of(docA, docB), hits.stream().map(SearchHit::documentId).toList(),
+                "one row per document, best chunk first");
+        assertEquals(0, hits.get(0).chunkIndex(), "the surviving hit is the best chunk of its document");
+    }
+
+    @Test
+    void groupingPagesAfterCollapsing() {
+        float[] vector = new float[384];
+        when(embedder.embed("q")).thenReturn(vector);
+        UUID docA = UUID.randomUUID();
+        UUID docB = UUID.randomUUID();
+        when(store.findNearest(vector, 8, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(docA, "A", 0, "first", 0.9),
+                new SearchHit(docA, "A", 1, "second", 0.8),
+                new SearchHit(docB, "B", 0, "third", 0.7)));
+
+        List<SearchHit> hits = service.search(new SearchRequest("q", 1, 1, null, null, null, null,
+                null, true));
+
+        assertEquals(1, hits.size());
+        assertEquals(docB, hits.get(0).documentId(), "page 2 of the collapsed ranking");
+    }
+
+    @Test
+    void hybridAndKeywordModesGroupToo() {
+        float[] vector = new float[384];
+        when(embedder.embed("kafka")).thenReturn(vector);
+        UUID docA = UUID.randomUUID();
+        UUID docB = UUID.randomUUID();
+        when(store.findNearest(vector, 8, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(docA, "A", 0, "kafka first", 0.9),
+                new SearchHit(docA, "A", 1, "kafka second", 0.8),
+                new SearchHit(docB, "B", 0, "kafka third", 0.7)));
+        when(store.findByKeywords(List.of("kafka"), 8, null, List.of(), List.of())).thenReturn(
+                List.of(new SearchHit(docA, "A", 0, "kafka first", 0.0),
+                        new SearchHit(docA, "A", 1, "kafka second", 0.0),
+                        new SearchHit(docB, "B", 0, "kafka third", 0.0)));
+
+        List<SearchHit> hybrid = service.search(new SearchRequest("kafka", 2, null, null, null,
+                true, null, null, true));
+        List<SearchHit> keyword = service.search(new SearchRequest("kafka", 2, null, null, null,
+                null, null, "keyword", true));
+
+        assertEquals(List.of(docA, docB), hybrid.stream().map(SearchHit::documentId).toList());
+        assertEquals(List.of(docA, docB), keyword.stream().map(SearchHit::documentId).toList());
+    }
 }

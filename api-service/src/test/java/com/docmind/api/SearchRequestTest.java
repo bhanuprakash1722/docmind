@@ -58,6 +58,13 @@ class SearchRequestTest {
     }
 
     @Test
+    void groupByDocumentIsOffUnlessAskedFor() {
+        assertFalse(new SearchRequest("q", null).groupByDocumentOrDefault());
+        assertTrue(new SearchRequest("q", 5, null, null, null, null, null, null, true)
+                .groupByDocumentOrDefault());
+    }
+
+    @Test
     void anUnknownModeIsRejected() {
         SearchRequest request = new SearchRequest("q", 5, null, null, null, null, null, "fuzzy");
 

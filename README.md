@@ -9,6 +9,14 @@ Two Spring Boot services:
 
 ## Status
 
+Day 27: one hit per document. `POST /api/search` takes `groupByDocument` (default false):
+when it is set, the ranking is collapsed to the best chunk of each document before paging, so
+a page holds distinct documents instead of five chunks of the same note. It works in all
+three modes - semantic, which then fetches a wider candidate window instead of letting SQL
+page, plus hybrid and keyword - and the offset is applied after the collapse, so page 2 is
+page 2 of the grouped list. Covered by tests of the collapse, the order it keeps, paging
+after grouping, the flag default, and all three modes. 212 tests in `mvn verify`.
+
 Day 26: indexing progress on a single document. `GET /api/documents/{id}` now carries
 `indexing`: `chunks`, `embeddedChunks` and `ready`, which is true when there is at least one
 chunk and every chunk is embedded. One aggregate query produces the counts, and it is what
@@ -159,6 +167,11 @@ curl -X POST localhost:8081/api/search \
 curl -s -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
+
+# one row per document instead of several chunks of the same one:
+curl -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?","limit":5,"groupByDocument":true}'
 
 # keyword mode: rank by exact words, no embedding needed (works before indexing finishes)
 curl -X POST localhost:8081/api/search \
