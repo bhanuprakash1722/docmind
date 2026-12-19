@@ -315,15 +315,16 @@ class SearchServiceTest {
                 new SearchHit(docA, "A", 0, "kafka first", 0.9),
                 new SearchHit(docA, "A", 1, "kafka second", 0.8),
                 new SearchHit(docB, "B", 0, "kafka third", 0.7)));
-        when(store.findByKeywords(List.of("kafka"), 8, null, List.of(), List.of())).thenReturn(
-                List.of(new SearchHit(docA, "A", 0, "kafka first", 0.0),
-                        new SearchHit(docA, "A", 1, "kafka second", 0.0),
-                        new SearchHit(docB, "B", 0, "kafka third", 0.0)));
+        when(store.findByKeywords(List.of("kafka", "offsets"), 8, null, List.of(), List.of()))
+                .thenReturn(List.of(
+                        new SearchHit(docA, "A", 0, "kafka offsets", 0.0),
+                        new SearchHit(docA, "A", 1, "kafka only", 0.0),
+                        new SearchHit(docB, "B", 0, "offsets alone", 0.0)));
 
         List<SearchHit> hybrid = service.search(new SearchRequest("kafka", 2, null, null, null,
                 true, null, null, true));
-        List<SearchHit> keyword = service.search(new SearchRequest("kafka", 2, null, null, null,
-                null, null, "keyword", true));
+        List<SearchHit> keyword = service.search(new SearchRequest("kafka offsets", 2, null, null,
+                null, null, null, "keyword", true));
 
         assertEquals(List.of(docA, docB), hybrid.stream().map(SearchHit::documentId).toList());
         assertEquals(List.of(docA, docB), keyword.stream().map(SearchHit::documentId).toList());

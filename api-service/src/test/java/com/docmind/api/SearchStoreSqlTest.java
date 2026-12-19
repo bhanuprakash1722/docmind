@@ -214,7 +214,7 @@ class SearchStoreSqlTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void keywordQueryMatchesAnyTermWithoutRequiringAnEmbedding() {
+    void keywordQueryMatchesAnyTermThroughTheStoredFullTextColumn() {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
@@ -223,10 +223,10 @@ class SearchStoreSqlTest {
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), any(RowMapper.class),
-                eq("%kafka%"), eq("%events%"), eq("%notes%"), eq("ai"), eq("{\"kafka\"}"), eq(20));
+                eq("kafka"), eq("events"), eq("%notes%"), eq("ai"), eq("{\"kafka\"}"), eq(20));
         String issued = sql.getValue();
-        assertTrue(issued.contains("LOWER(c.content) LIKE ? ESCAPE '\\'"),
-                "terms match case-insensitively");
+        assertTrue(issued.contains("c.content_tsv @@ plainto_tsquery('english', ?)"),
+                "the stored tsvector column answers the match, backed by its GIN index");
         assertTrue(issued.contains(" OR "), "a chunk qualifies when it holds any one term");
         assertFalse(issued.contains("c.embedding IS NOT NULL"),
                 "keyword search must also find chunks that are not embedded yet");

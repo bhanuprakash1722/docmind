@@ -36,3 +36,4 @@ One meaningful step per day.
 25. [done, Day 25] Keyword search mode: rank by word overlap alone, so unindexed chunks are searchable
 26. [done, Day 26] Indexing progress on a single-document read: chunk and embedded-chunk counts
 27. [done, Day 27] groupByDocument: collapse hits to one per document before paging
+28. [done, Day 28] Full-text index for keyword mode: generated tsvector column + GIN index

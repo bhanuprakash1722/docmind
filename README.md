@@ -9,6 +9,17 @@ Two Spring Boot services:
 
 ## Status
 
+Day 28: indexed keyword search. Keyword mode no longer scans the chunks table: `db/init.sql`
+adds a stored `content_tsv` column that PostgreSQL generates from the chunk text, plus a GIN
+index, and the query asks `c.content_tsv @@ plainto_tsquery('english', ?)` for each term. Two
+consequences worth knowing: matching now uses English stemming, so "consumers" also finds
+"consumer", and the in-memory scorer still ranks the candidates, so a chunk that only matched
+through stemming sits behind every chunk holding the query's own words. The generated column
+cannot drift from `content`, and re-running `db/init.sql` upgrades an existing database.
+Covered by the updated SQL-contract test: the tsvector match, the bound terms, no embedding
+requirement and no ordering in SQL. Like the rest of the SQL from Day 17 on, it has not been
+run against a live PostgreSQL here. 212 tests in `mvn verify`.
+
 Day 27: one hit per document. `POST /api/search` takes `groupByDocument` (default false):
 when it is set, the ranking is collapsed to the best chunk of each document before paging, so
 a page holds distinct documents instead of five chunks of the same note. It works in all

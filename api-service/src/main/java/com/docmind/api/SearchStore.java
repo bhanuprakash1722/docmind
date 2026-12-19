@@ -83,10 +83,12 @@ public class SearchStore {
     }
 
     /**
-     * Chunks whose text contains at least one of {@code terms} (case-insensitive substring),
+     * Chunks whose text matches at least one of {@code terms} as a full-text query (the
+     * stored {@code content_tsv} column, answered by a GIN index, with English stemming),
      * narrowed by the same title/tag/keyword filters as search. No embedding is required, so
      * a chunk that has not been indexed yet can still be found. Nothing is ranked here: the
-     * caller scores the window it gets back.
+     * caller scores the window it gets back, so a chunk that only matched through stemming
+     * ends up behind every chunk that holds the query's own words.
      */
     public List<SearchHit> findByKeywords(List<String> terms, int limit, String titleContains,
             List<String> tags, List<String> keywords) {
@@ -102,8 +104,8 @@ public class SearchStore {
             if (i > 0) {
                 sql.append(" OR ");
             }
-            sql.append("LOWER(c.content) LIKE ? ESCAPE '\\'");
-            params.add("%" + escapeLike(terms.get(i)) + "%");
+            sql.append("c.content_tsv @@ plainto_tsquery('english', ?)");
+            params.add(terms.get(i));
         }
         sql.append(") ");
         if (titleContains != null) {

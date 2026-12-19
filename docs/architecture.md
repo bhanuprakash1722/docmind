@@ -60,9 +60,10 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
 - `POST /api/documents/{id}/reindex` republishes the same document-created event; the indexer's
   idempotent upsert makes a repeat safe, so a failed indexing run is retried without
   recreating the document.
-- `mode: "keyword"` runs no embedding at all: PostgreSQL returns every chunk whose text holds
-  any query term (a scan, no text index), and the service ranks that window in memory by
-  word overlap, so chunks that are not indexed yet are still searchable.
+- `mode: "keyword"` runs no embedding at all: PostgreSQL matches chunk text with a stored
+  `content_tsv` column (generated from `content`, GIN-indexed) against one
+  `plainto_tsquery` per query term, and the service ranks that window in memory by word
+  overlap, so chunks that are not indexed yet are still searchable.
 - A single-document read adds `indexing` (chunks, embeddedChunks, ready) from one aggregate
   query over `chunks`; the list endpoint skips it rather than paying a count per document.
 - `groupByDocument` collapses the ranking to the best chunk per document before the offset is
