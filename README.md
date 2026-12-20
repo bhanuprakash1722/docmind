@@ -9,6 +9,15 @@ Two Spring Boot services:
 
 ## Status
 
+Day 29: search explanations. `POST /api/search` takes `explain` (default false), and each hit
+then carries `explanation` with two lists: `matchedTerms`, the query's content words the chunk
+text actually contains, and `keywordsMatched`, the ones that also appear among the chunk's
+stored keyword tags. Both are computed from data the hit already carries, so an explanation
+costs no extra query, and it makes a ranking checkable: a hit high on cosine with no matched
+terms is a semantic match, one holding every term is a literal match. Off by default, so
+ordinary responses are unchanged. Covered by tests of both lists, the off-by-default case and
+the JSON payload. 216 tests in `mvn verify`.
+
 Day 28: indexed keyword search. Keyword mode no longer scans the chunks table: `db/init.sql`
 adds a stored `content_tsv` column that PostgreSQL generates from the chunk text, plus a GIN
 index, and the query asks `c.content_tsv @@ plainto_tsquery('english', ?)` for each term. Two
@@ -178,6 +187,11 @@ curl -X POST localhost:8081/api/search \
 curl -s -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
+
+# ask each hit why it matched (query words in the chunk text and in its keyword tags):
+curl -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?","limit":5,"explain":true}'
 
 # one row per document instead of several chunks of the same one:
 curl -X POST localhost:8081/api/search \

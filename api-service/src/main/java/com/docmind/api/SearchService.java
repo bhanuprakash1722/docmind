@@ -56,6 +56,23 @@ public class SearchService {
     }
 
     public List<SearchHit> search(SearchRequest request) {
+        List<SearchHit> hits = ranked(request);
+        if (!request.explainOrDefault()) {
+            return hits;
+        }
+        List<String> terms = LexicalScore.queryTerms(request.query());
+        return hits.stream().map(hit -> explain(hit, terms)).toList();
+    }
+
+    /** Why a hit matched: the query words in its chunk text and in its keyword tags. */
+    private static SearchHit explain(SearchHit hit, List<String> terms) {
+        return hit.withExplanation(new Explanation(
+                LexicalScore.presentTerms(terms, hit.content()),
+                LexicalScore.presentTerms(terms, String.join(" ", hit.keywords()))));
+    }
+
+    /** The ranked page for a request, before any explanation is attached. */
+    private List<SearchHit> ranked(SearchRequest request) {
         SearchMode mode = request.modeOrDefault();
         String titleContains = request.titleContainsOrNull();
         List<String> tags = request.tagsOrEmpty();

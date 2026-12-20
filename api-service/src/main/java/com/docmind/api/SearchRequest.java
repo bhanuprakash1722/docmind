@@ -15,6 +15,9 @@ import java.util.Locale;
  * carrying at least one of the listed keyword tags (the extractive keywords the indexer
  * stores per chunk). Tags and keywords are matched case-insensitively.
  *
+ * <p>{@code explain} (default false) attaches to each hit the query words its chunk and its
+ * keyword tags contain.
+ *
  * <p>{@code groupByDocument} (default false) collapses the ranking to the best hit per
  * document before paging, so a page holds distinct documents instead of several chunks of
  * the same one.
@@ -33,32 +36,40 @@ public record SearchRequest(
         Boolean hybrid,
         @Size(max = 10) List<@NotBlank @Size(max = 50) String> keywords,
         @Size(max = 20) String mode,
-        Boolean groupByDocument) {
+        Boolean groupByDocument,
+        Boolean explain) {
 
     public static final int DEFAULT_LIMIT = 5;
 
     public SearchRequest(String query, Integer limit) {
-        this(query, limit, null, null, null, null, null, null, null);
+        this(query, limit, null, null, null, null, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags) {
-        this(query, limit, offset, titleContains, tags, null, null, null, null);
+        this(query, limit, offset, titleContains, tags, null, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags, Boolean hybrid) {
-        this(query, limit, offset, titleContains, tags, hybrid, null, null, null);
+        this(query, limit, offset, titleContains, tags, hybrid, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags, Boolean hybrid, List<String> keywords) {
-        this(query, limit, offset, titleContains, tags, hybrid, keywords, null, null);
+        this(query, limit, offset, titleContains, tags, hybrid, keywords, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags, Boolean hybrid, List<String> keywords, String mode) {
-        this(query, limit, offset, titleContains, tags, hybrid, keywords, mode, null);
+        this(query, limit, offset, titleContains, tags, hybrid, keywords, mode, null, null);
+    }
+
+    public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
+            List<String> tags, Boolean hybrid, List<String> keywords, String mode,
+            Boolean groupByDocument) {
+        this(query, limit, offset, titleContains, tags, hybrid, keywords, mode, groupByDocument,
+                null);
     }
 
     public int limitOrDefault() {
@@ -77,6 +88,11 @@ public record SearchRequest(
      * The ranking mode: an explicit {@code mode} when given, otherwise hybrid when the
      * {@code hybrid} shortcut is set, otherwise semantic. An unknown mode name is a 400.
      */
+    /** Whether each hit carries an explanation of why it matched. */
+    public boolean explainOrDefault() {
+        return Boolean.TRUE.equals(explain);
+    }
+
     /** Whether hits are collapsed to one per document (the best one) before paging. */
     public boolean groupByDocumentOrDefault() {
         return Boolean.TRUE.equals(groupByDocument);

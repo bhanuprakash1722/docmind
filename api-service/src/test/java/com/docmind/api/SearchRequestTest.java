@@ -58,6 +58,13 @@ class SearchRequestTest {
     }
 
     @Test
+    void explainIsOffUnlessAskedFor() {
+        assertFalse(new SearchRequest("q", null).explainOrDefault());
+        assertTrue(new SearchRequest("q", 5, null, null, null, null, null, null, null, true)
+                .explainOrDefault());
+    }
+
+    @Test
     void groupByDocumentIsOffUnlessAskedFor() {
         assertFalse(new SearchRequest("q", null).groupByDocumentOrDefault());
         assertTrue(new SearchRequest("q", 5, null, null, null, null, null, null, true)

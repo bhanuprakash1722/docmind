@@ -80,6 +80,23 @@ class SearchControllerTest {
     }
 
     @Test
+    void explanationIsSerializedWhenPresent() throws Exception {
+        UUID docId = UUID.randomUUID();
+        when(service.search(any(SearchRequest.class))).thenReturn(List.of(
+                new SearchHit(docId, "Kafka notes", 0, "Consumers read events.", List.of(),
+                        0.9, 0.9, 0.0, new Snippet("Consumers read events.", List.of("consumers")),
+                        new Explanation(List.of("consumers", "read"), List.of("consumers")))));
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"consumers read\",\"explain\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].explanation.matchedTerms[0]").value("consumers"))
+                .andExpect(jsonPath("$[0].explanation.matchedTerms[1]").value("read"))
+                .andExpect(jsonPath("$[0].explanation.keywordsMatched[0]").value("consumers"));
+    }
+
+    @Test
     void modeIsBound() throws Exception {
         when(service.search(any(SearchRequest.class))).thenReturn(List.of());
 

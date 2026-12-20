@@ -329,4 +329,33 @@ class SearchServiceTest {
         assertEquals(List.of(docA, docB), hybrid.stream().map(SearchHit::documentId).toList());
         assertEquals(List.of(docA, docB), keyword.stream().map(SearchHit::documentId).toList());
     }
+
+    @Test
+    void explainNamesTheQueryWordsTheChunkAndItsKeywordsContain() {
+        float[] vector = new float[384];
+        when(embedder.embed("how do consumers read events")).thenReturn(vector);
+        when(store.findNearest(vector, 5, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(UUID.randomUUID(), "Kafka", 0,
+                        "Consumers read the log at their own pace.", List.of("consumers", "log"),
+                        0.8, 0.8, 0.0)));
+
+        SearchHit hit = service.search(new SearchRequest("how do consumers read events", null,
+                null, null, null, null, null, null, null, true)).get(0);
+
+        assertEquals(List.of("consumers", "read"), hit.explanation().matchedTerms());
+        assertEquals(List.of("consumers"), hit.explanation().keywordsMatched(),
+                "only the query words that are also stored keyword tags");
+    }
+
+    @Test
+    void hitsCarryNoExplanationUnlessAsked() {
+        float[] vector = new float[384];
+        when(embedder.embed("kafka")).thenReturn(vector);
+        when(store.findNearest(vector, 5, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(UUID.randomUUID(), "Kafka", 0, "kafka notes", 0.8)));
+
+        SearchHit hit = service.search(new SearchRequest("kafka", null)).get(0);
+
+        assertEquals(null, hit.explanation());
+    }
 }

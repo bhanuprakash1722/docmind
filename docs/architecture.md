@@ -69,3 +69,5 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
 - `groupByDocument` collapses the ranking to the best chunk per document before the offset is
   applied; semantic search then reads a wider candidate window so the grouped page can
   still be filled.
+- `explain: true` adds `matchedTerms` and `keywordsMatched` to each hit, derived from the chunk
+  text and its stored tags, so a ranking can be justified without another query.
