@@ -38,3 +38,4 @@ One meaningful step per day.
 27. [done, Day 27] groupByDocument: collapse hits to one per document before paging
 28. [done, Day 28] Full-text index for keyword mode: generated tsvector column + GIN index
 29. [done, Day 29] Search explanations: each hit reports the query words its text and keyword tags contain
+30. [done, Day 30] Index stats endpoint: documents, chunks, embedded chunks and keyword-tagged chunks

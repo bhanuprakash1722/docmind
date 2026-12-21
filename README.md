@@ -9,6 +9,12 @@ Two Spring Boot services:
 
 ## Status
 
+Day 30: index stats. `GET /api/stats` answers four counts in one statement: documents, chunks,
+embedded chunks and chunks carrying keyword tags, with the document total taken from a scalar
+subquery so an empty table still answers a row of zeros. It is the smoke check after indexing
+and the number a README can quote instead of describing. Covered by tests of the single query,
+its mapping and the empty case. 220 tests in `mvn verify`.
+
 Day 29: search explanations. `POST /api/search` takes `explain` (default false), and each hit
 then carries `explanation` with two lists: `matchedTerms`, the query's content words the chunk
 text actually contains, and `keywordsMatched`, the ones that also appear among the chunk's
@@ -202,6 +208,9 @@ curl -X POST localhost:8081/api/search \
 curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","mode":"keyword"}'
+
+# how much is in the index: documents, chunks, embedded chunks, keyword-tagged chunks
+curl localhost:8081/api/stats
 
 # one document with its indexing progress (chunks, embeddedChunks, ready):
 curl localhost:8081/api/documents/<document-id>

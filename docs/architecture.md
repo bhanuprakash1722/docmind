@@ -71,3 +71,5 @@ Both services also expose `/actuator/health` and `/actuator/metrics`; every embe
   still be filled.
 - `explain: true` adds `matchedTerms` and `keywordsMatched` to each hit, derived from the chunk
   text and its stored tags, so a ranking can be justified without another query.
+- `GET /api/stats` returns the index shape (documents, chunks, embedded chunks, keyword-tagged
+  chunks) from one aggregate statement, so it can be polled as an indexing smoke check.
