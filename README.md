@@ -9,6 +9,21 @@ Two Spring Boot services:
 
 ## Status
 
+Day 31: a demo page. api-service now serves a small page at `http://localhost:8081/`
+(`api-service/src/main/resources/static/index.html`): a search box with the three modes, the
+result limit, the one-hit-per-document and explain switches, the title/tag/keyword filters and
+the index counts from `/api/stats`. Hits show the snippet with its matched words marked, the
+stored keywords, both score components and the explanation when it was asked for, and a second
+form adds a document and reports its id. It is one file with inline CSS and JavaScript - no
+build step, no framework, no CDN - and it calls the same relative endpoints `curl` does, so it
+works on a machine with no internet. Document text is escaped before it is rendered and only
+the snippet's matched words are wrapped, so a note containing markup cannot inject into the
+page. Covered by a test that the file sits on the classpath where Spring Boot's static handler
+looks, that it calls the documented endpoints, and that it loads nothing from outside the
+service. The page itself was rendered in headless Chrome against stub API responses to check
+the layout and both states (hits and no hits); it has not been exercised against the running
+stack here, since this environment has no PostgreSQL or Kafka. 225 tests in `mvn verify`.
+
 Day 30: index stats. `GET /api/stats` answers four counts in one statement: documents, chunks,
 embedded chunks and chunks carrying keyword tags, with the document total taken from a scalar
 subquery so an empty table still answers a row of zeros. It is the smoke check after indexing
@@ -228,6 +243,19 @@ curl "localhost:8081/api/documents/<document-id>/chunks/0/related?limit=5"
 curl localhost:8081/actuator/health
 curl localhost:8081/actuator/metrics/docmind.embedding.latency
 ```
+
+## Demo page
+
+api-service serves a page at `http://localhost:8081/` - the searches above with a form instead
+of `curl`, plus the index counts and a box to add a document:
+
+![DocMind demo page](docs/demo-page.png)
+
+It is one file (`api-service/src/main/resources/static/index.html`) with inline CSS and
+JavaScript: no build step, no framework, no CDN, so it works offline. Document text is escaped
+before it is rendered. The screenshot was taken by rendering the page in headless Chrome
+against stub API responses, because this environment has no PostgreSQL or Kafka; the page has
+not been exercised against the running stack.
 
 ## Layout
 

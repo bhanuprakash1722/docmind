@@ -1,0 +1,84 @@
+package com.docmind.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The demo page is a static resource: Spring Boot serves anything under
+ * {@code src/main/resources/static} at the root path, so the only thing a unit test can
+ * check here is that the file is on the classpath where that handler looks, and that what
+ * it contains matches the API it claims to call. The page itself is exercised in a browser
+ * (see README), not by these tests.
+ */
+class StaticPageTest {
+
+    private static final String PAGE = "/static/index.html";
+
+    private String page() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream(PAGE)) {
+            assertNotNull(stream, PAGE + " must be on the classpath for Spring Boot to serve it");
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void theDemoPageIsWhereSpringBootServesStaticResources() throws IOException {
+        String html = page();
+
+        assertTrue(html.startsWith("<!doctype html>"), "a complete HTML document");
+        assertTrue(html.stripTrailing().endsWith("</html>"), "the document is closed");
+        assertTrue(html.contains("<title>DocMind"), "it is the DocMind page");
+        assertTrue(html.length() > 2_000, "it is the real page, not a placeholder");
+    }
+
+    @Test
+    void thePageCallsTheEndpointsItShows() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("\"/api/search\""), "search goes to POST /api/search");
+        assertTrue(html.contains("\"/api/stats\""), "the counts come from GET /api/stats");
+        assertTrue(html.contains("\"/api/documents\""), "adding a document goes to POST /api/documents");
+    }
+
+    @Test
+    void everySearchModeAndFlagIsReachableFromThePage() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("value=\"semantic\""));
+        assertTrue(html.contains("value=\"hybrid\""));
+        assertTrue(html.contains("value=\"keyword\""));
+        assertTrue(html.contains("groupByDocument"), "the one-hit-per-document flag");
+        assertTrue(html.contains("explain"), "the explanation flag");
+        assertTrue(html.contains("titleContains"), "the title filter");
+    }
+
+    @Test
+    void thePageLoadsNothingFromOutsideTheService() throws IOException {
+        String html = page();
+
+        assertFalse(html.contains("http://"), "no absolute URLs, so it works offline");
+        assertFalse(html.contains("https://"), "no CDN, font or asset host");
+        assertFalse(html.matches("(?is).*<script[^>]+src=.*"), "all script is inline");
+        assertFalse(html.matches("(?is).*<link[^>]+href=.*"), "no external stylesheet");
+        assertFalse(html.matches("(?is).*<img.*"), "no image assets to fetch");
+    }
+
+    @Test
+    void documentTextIsEscapedBeforeItIsRendered() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("function escapeHtml"), "an escaper exists");
+        assertTrue(html.contains("escapeHtml(hit.title)"), "titles are escaped");
+        assertTrue(html.contains("highlight(snippet, terms)"), "snippets are escaped inside the highlighter");
+        assertTrue(html.contains("escapeHtml(word)"), "keywords are escaped");
+        assertEquals(html.indexOf("function highlight"), html.lastIndexOf("function highlight"),
+                "one highlighter, so there is no unescaped render path next to it");
+    }
+}

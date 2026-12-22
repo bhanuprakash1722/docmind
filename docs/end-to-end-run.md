@@ -96,6 +96,13 @@ Observed ranking (Kafka note closest after the chunk itself, travel notes farthe
  Day three: day trip to Nikko. The Toshogu shrine car | 1.1072
 ```
 
+## 6. The same searches in a browser
+
+With both services up, open `http://localhost:8081/`. api-service serves that page from its
+static resources, and the page calls the endpoints above (`POST /api/search`, `GET /api/stats`,
+`POST /api/documents`) with relative URLs. There is nothing to install: the CSS and JavaScript
+are inline in that one file.
+
 ## What the first run surfaced (both fixed on Day 12)
 
 1. **Body column too small.** `Document.body` mapped to `varchar(255)`, so any real

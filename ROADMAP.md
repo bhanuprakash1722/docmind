@@ -39,3 +39,6 @@ One meaningful step per day.
 28. [done, Day 28] Full-text index for keyword mode: generated tsvector column + GIN index
 29. [done, Day 29] Search explanations: each hit reports the query words its text and keyword tags contain
 30. [done, Day 30] Index stats endpoint: documents, chunks, embedded chunks and keyword-tagged chunks
+
+## Week 5 - usable
+31. [done, Day 31] Demo page served by api-service: search box, modes, filters, hits with snippets, and a form to add a document
