@@ -42,3 +42,4 @@ One meaningful step per day.
 
 ## Week 5 - usable
 31. [done, Day 31] Demo page served by api-service: search box, modes, filters, hits with snippets, and a form to add a document
+32. [done, Day 32] Retrieval evaluation: fixed corpus and golden queries, recall@k and MRR for the embedding pipeline against the word-overlap baseline

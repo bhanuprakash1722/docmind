@@ -9,6 +9,20 @@ Two Spring Boot services:
 
 ## Status
 
+Day 32: a retrieval evaluation. A fixed corpus of 12 notes and 13 queries now measures the
+ranking instead of leaving it to taste. The harness chunks each note with `TextChunker`, ranks
+the chunks by cosine against the query embedding and reports recall@1/3/5 and mean reciprocal
+rank, next to the same numbers for the word-overlap baseline keyword mode uses. Five of the
+queries are phrased the way a person asks and share no content word with the note that answers
+them. With all-MiniLM-L6-v2 on CPU here, the pipeline scored recall@1 0.85, recall@3 0.92,
+recall@5 1.00 and MRR 0.904, against the baseline's 0.62 at every cut-off and MRR 0.615: the
+baseline answers every query that reuses the note's own words and misses all five paraphrases,
+which the embeddings rank first, second and fourth. The metric arithmetic and the baseline's
+documented numbers run in `mvn verify`; the run that needs the model is opt-in
+(`mvn -pl api-service -Dtest=RetrievalEvalIT test`) because it downloads it. Like the SQL, this
+was measured on in-memory chunk ranking that mirrors the search query, not against pgvector,
+which is not available here. 235 tests in `mvn verify`.
+
 Day 31: a demo page. api-service now serves a small page at `http://localhost:8081/`
 (`api-service/src/main/resources/static/index.html`): a search box with the three modes, the
 result limit, the one-hit-per-document and explain switches, the title/tag/keyword filters and
@@ -256,6 +270,31 @@ JavaScript: no build step, no framework, no CDN, so it works offline. Document t
 before it is rendered. The screenshot was taken by rendering the page in headless Chrome
 against stub API responses, because this environment has no PostgreSQL or Kafka; the page has
 not been exercised against the running stack.
+
+## Retrieval evaluation
+
+`api-service/src/test/java/com/docmind/api/RetrievalEval.java` holds a fixed corpus (12 notes
+from ordinary life) and 13 queries, five of them written the way a person asks and sharing no
+content word with the note that answers them. The harness ranks exactly as the service does -
+chunk with `TextChunker`, then cosine between the query embedding and each chunk embedding -
+and reports recall@1/3/5 and mean reciprocal rank, next to the same queries answered by the
+word-overlap baseline keyword mode uses. Ties break on title and chunk index, so a report is
+reproducible.
+
+```bash
+mvn -pl api-service -Dtest=RetrievalEvalIT test   # downloads the model on first run
+```
+
+Measured on 2026-12-23, all-MiniLM-L6-v2 on CPU, 12 notes and 13 queries:
+
+| ranker | recall@1 | recall@3 | recall@5 | MRR |
+| --- | --- | --- | --- | --- |
+| semantic (embeddings) | 0.85 | 0.92 | 1.00 | 0.904 |
+| lexical (word overlap) | 0.62 | 0.62 | 0.62 | 0.615 |
+
+The baseline answers every query that reuses one of the note's own words and misses all five
+paraphrases; the embeddings put three of those first, one second and one fourth. That gap is the
+argument for running a model at all, in numbers rather than adjectives.
 
 ## Layout
 
