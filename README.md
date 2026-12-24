@@ -9,6 +9,18 @@ Two Spring Boot services:
 
 ## Status
 
+Day 33: hybrid in the evaluation, and one blend instead of two. The 0.5 cosine / 0.5 word
+overlap blend moved out of `SearchService` into `HybridScore`, so the retrieval evaluation scores
+candidates with the formula the service ships instead of a copy of it, and the evaluation now
+reports a third ranker next to semantic and keyword. On the 12-note corpus the blend ties plain
+cosine exactly - recall@1 0.85, recall@3 0.92, recall@5 1.00, MRR 0.904, and no query changes
+position - because every note is a single chunk and the note that holds the query's words is also
+the nearest in embedding space. That is a real result, not a rounding: this corpus contains no
+chunk that sits far from the query in embedding space while holding its exact words, which is the
+case the lexical half exists for. A unit test covers that arithmetic directly, where a 0.50-cosine
+full word match does outrank a 0.60-cosine chunk sharing no word. Covered by tests of the blend,
+the hybrid ranker over fixed scores, and the three-way report. 239 tests in `mvn verify`.
+
 Day 32: a retrieval evaluation. A fixed corpus of 12 notes and 13 queries now measures the
 ranking instead of leaving it to taste. The harness chunks each note with `TextChunker`, ranks
 the chunks by cosine against the query embedding and reports recall@1/3/5 and mean reciprocal
@@ -285,16 +297,21 @@ reproducible.
 mvn -pl api-service -Dtest=RetrievalEvalIT test   # downloads the model on first run
 ```
 
-Measured on 2026-12-23, all-MiniLM-L6-v2 on CPU, 12 notes and 13 queries:
+Measured on 2026-12-24, all-MiniLM-L6-v2 on CPU, 12 notes and 13 queries:
 
 | ranker | recall@1 | recall@3 | recall@5 | MRR |
 | --- | --- | --- | --- | --- |
-| semantic (embeddings) | 0.85 | 0.92 | 1.00 | 0.904 |
+| semantic (cosine) | 0.85 | 0.92 | 1.00 | 0.904 |
+| hybrid (0.5 cosine + 0.5 words) | 0.85 | 0.92 | 1.00 | 0.904 |
 | lexical (word overlap) | 0.62 | 0.62 | 0.62 | 0.615 |
 
 The baseline answers every query that reuses one of the note's own words and misses all five
 paraphrases; the embeddings put three of those first, one second and one fourth. That gap is the
-argument for running a model at all, in numbers rather than adjectives.
+argument for running a model at all, in numbers rather than adjectives. The hybrid row scores
+through `HybridScore`, the same class the service uses, and ties cosine here: with one chunk per
+note, the note holding the query's words is also the nearest in embedding space, so the lexical
+half never has a chunk to lift. The case it exists for - exact words on a chunk that sits further
+away - is covered by a unit test with fixed scores rather than by this corpus.
 
 ## Layout
 

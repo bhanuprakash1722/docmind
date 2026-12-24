@@ -221,6 +221,21 @@ final class RetrievalEval {
         };
     }
 
+    /**
+     * The hybrid ranker: every chunk is scored by {@link HybridScore}, the same blend of cosine
+     * and word overlap the service applies to its candidate window, so the evaluation measures
+     * the shipped formula rather than a copy of it. No candidate is dropped - the SQL side has
+     * already narrowed the window - and ties break like the other rankers.
+     */
+    static Ranker hybridRanker(List<Chunk> chunks,
+            java.util.function.ToDoubleFunction<Chunk> vectorScore) {
+        return query -> {
+            List<String> terms = LexicalScore.queryTerms(query);
+            return rankByScore(chunks, chunk -> HybridScore.blend(vectorScore.applyAsDouble(chunk),
+                    LexicalScore.overlap(terms, chunk.text())), false);
+        };
+    }
+
     /** Runs every query through one ranker and aggregates the result. */
     static Report evaluate(String label, List<Query> queries, Ranker ranker) {
         List<List<String>> rankings = new ArrayList<>();

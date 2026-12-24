@@ -87,6 +87,20 @@ class RetrievalEvalTest {
     }
 
     @Test
+    void theHybridRankerBlendsTheVectorScoreWithWordOverlap() {
+        List<RetrievalEval.Chunk> chunks = List.of(
+                new RetrievalEval.Chunk("Semantic", 0, "nothing in common here"),
+                new RetrievalEval.Chunk("Lexical", 0, "consumers read records"));
+        // The semantic chunk sits closer in embedding space; the lexical one holds the words.
+        RetrievalEval.Ranker hybrid = RetrievalEval.hybridRanker(chunks,
+                chunk -> chunk.title().equals("Semantic") ? 0.60 : 0.50);
+
+        assertEquals(List.of("Lexical", "Semantic"), hybrid.rank("how do consumers read?"),
+                "0.5 * 0.50 + 0.5 * 1.00 beats 0.5 * 0.60 + 0.5 * 0.00, and the blend keeps "
+                        + "candidates that share no word at all");
+    }
+
+    @Test
     void everyGoldenQueryPointsAtNotesThatExist() {
         Set<String> titles = new HashSet<>();
         RetrievalEval.corpus().forEach(note -> titles.add(note.title()));

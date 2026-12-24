@@ -37,9 +37,6 @@ public class SearchService {
     /** Ceiling on the hybrid candidate window, so a deep offset cannot pull everything. */
     static final int MAX_CANDIDATES = 500;
 
-    /** Weight of the vector score in the hybrid blend; the lexical score takes the rest. */
-    static final double VECTOR_WEIGHT = 0.5;
-
     /** Blended score first, then the vector score, then chunk identity so ties are stable. */
     private static final Comparator<SearchHit> HYBRID_ORDER = Comparator
             .comparingDouble(SearchHit::score).reversed()
@@ -172,7 +169,7 @@ public class SearchService {
 
     private static SearchHit blend(SearchHit hit, List<String> terms) {
         double lexical = LexicalScore.overlap(terms, hit.content());
-        double blended = VECTOR_WEIGHT * hit.vectorScore() + (1 - VECTOR_WEIGHT) * lexical;
+        double blended = HybridScore.blend(hit.vectorScore(), lexical);
         return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
                 hit.keywords(), blended, hit.vectorScore(), lexical, hit.snippet());
     }
