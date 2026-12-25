@@ -142,17 +142,17 @@ class RetrievalEvalTest {
     void theLexicalBaselineScoresWhatItScoredBefore() {
         // A documented number, not a target: keyword mode is the baseline the embeddings are
         // measured against, so a change to the scorer or to the corpus has to move this
-        // deliberately. 8 of the 13 queries contain a word of the note that answers them, and
-        // the five written as paraphrases are missed outright.
+        // deliberately. 10 of the 15 queries contain a word of the note that answers them, and
+        // the five written as paraphrases are missed outright; one of the ten is second rather
+        // than first, which is the only reason MRR is not 10/15.
         RetrievalEval.Report lexical = RetrievalEval.evaluate("lexical",
                 RetrievalEval.goldenQueries(),
                 RetrievalEval.lexicalRanker(RetrievalEval.chunks(RetrievalEval.corpus())));
 
-        assertEquals(13, lexical.queries());
-        assertEquals(8.0 / 13.0, lexical.recall1(), 1e-9);
-        assertEquals(8.0 / 13.0, lexical.recall3(), 1e-9);
-        assertEquals(8.0 / 13.0, lexical.recall5(), 1e-9);
-        assertEquals(8.0 / 13.0, lexical.mrr(), 1e-9,
-                "every query the baseline answers, it answers first");
+        assertEquals(15, lexical.queries());
+        assertEquals(9.0 / 15.0, lexical.recall1(), 1e-9);
+        assertEquals(10.0 / 15.0, lexical.recall3(), 1e-9);
+        assertEquals(10.0 / 15.0, lexical.recall5(), 1e-9);
+        assertEquals(9.5 / 15.0, lexical.mrr(), 1e-9);
     }
 }

@@ -9,6 +9,19 @@ Two Spring Boot services:
 
 ## Status
 
+Day 34: a corpus that can be confused. The evaluation gained two notes that compete with existing
+ones - a medical "Annual health check" that sits close in meaning to a question about service
+health, and a second coffee note, an espresso machine, next to the pour-over one - plus three
+queries written to trip a ranking up. With those in place the hybrid blend separates from plain
+cosine for the first time: on "which endpoint reports that the database is down?" cosine alone
+ranks the medical note first, because it reads the question as a diagnosis, and the blend puts the
+actuator note back on top because the query's words are in it. Over 14 notes and 15 queries that is
+recall@1 0.87 for the blend against 0.80 for cosine alone, MRR 0.917 against 0.883, both 0.93
+within three and 1.00 within five, with the word-overlap baseline at 0.60. So the blend beats
+semantic alone on this set, by one query, and only because that query is one where the exact words
+and the meaning genuinely disagree. The CI-runnable part pins the baseline's numbers; the run that
+needs the model stays opt-in. 239 tests in `mvn verify`.
+
 Day 33: hybrid in the evaluation, and one blend instead of two. The 0.5 cosine / 0.5 word
 overlap blend moved out of `SearchService` into `HybridScore`, so the retrieval evaluation scores
 candidates with the formula the service ships instead of a copy of it, and the evaluation now
@@ -297,21 +310,21 @@ reproducible.
 mvn -pl api-service -Dtest=RetrievalEvalIT test   # downloads the model on first run
 ```
 
-Measured on 2026-12-24, all-MiniLM-L6-v2 on CPU, 12 notes and 13 queries:
+Measured on 2026-12-25, all-MiniLM-L6-v2 on CPU, 14 notes and 15 queries:
 
 | ranker | recall@1 | recall@3 | recall@5 | MRR |
 | --- | --- | --- | --- | --- |
-| semantic (cosine) | 0.85 | 0.92 | 1.00 | 0.904 |
-| hybrid (0.5 cosine + 0.5 words) | 0.85 | 0.92 | 1.00 | 0.904 |
-| lexical (word overlap) | 0.62 | 0.62 | 0.62 | 0.615 |
+| semantic (cosine) | 0.80 | 0.93 | 1.00 | 0.883 |
+| hybrid (0.5 cosine + 0.5 words) | 0.87 | 0.93 | 1.00 | 0.917 |
+| lexical (word overlap) | 0.60 | 0.67 | 0.67 | 0.633 |
 
-The baseline answers every query that reuses one of the note's own words and misses all five
-paraphrases; the embeddings put three of those first, one second and one fourth. That gap is the
-argument for running a model at all, in numbers rather than adjectives. The hybrid row scores
-through `HybridScore`, the same class the service uses, and ties cosine here: with one chunk per
-note, the note holding the query's words is also the nearest in embedding space, so the lexical
-half never has a chunk to lift. The case it exists for - exact words on a chunk that sits further
-away - is covered by a unit test with fixed scores rather than by this corpus.
+Two of the notes are there to be confused - the medical check sits close in meaning to a question
+about service health, and the espresso note sits beside the pour-over one - and five of the queries
+are paraphrases that reuse none of the words of the note that answers them. That is what makes the
+comparison mean anything. The baseline answers ten of the fifteen and misses all five paraphrases.
+Cosine alone puts the medical note first for "which endpoint reports that the database is down?",
+reading it as a diagnosis, while the blend puts the actuator note back on top because the query's
+words are in it. The blend scores through `HybridScore`, the same class the service uses.
 
 ## Layout
 

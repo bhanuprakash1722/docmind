@@ -83,6 +83,16 @@ class RetrievalEvalIT {
                         + hybrid.line());
         assertTrue(hybrid.mrr() > lexical.mrr(), "nor rank like it: " + hybrid.line());
         assertTrue(hybrid.recall5() >= 0.9, "the blend keeps the semantic wins too: " + hybrid.line());
+        // Measured here at 0.87 recall@1 against 0.80 for cosine alone, and MRR 0.917 against
+        // 0.883: the confusable medical note takes the top spot from the actuator note on a
+        // query about a service health endpoint, and the blend puts it back because the query's
+        // words are in that note. Stated as a floor so a model upgrade cannot fail the build,
+        // but a regression shows up in the printed report.
+        assertTrue(hybrid.recall1() >= semantic.recall1(),
+                "the blend should not lose to cosine alone: " + hybrid.line() + " vs "
+                        + semantic.line());
+        assertTrue(hybrid.mrr() >= semantic.mrr(),
+                "nor rank worse: " + hybrid.line() + " vs " + semantic.line());
     }
 
     private static String position(RetrievalEval.Ranker ranker, RetrievalEval.Query query) {

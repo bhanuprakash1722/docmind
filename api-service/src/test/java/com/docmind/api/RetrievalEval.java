@@ -65,8 +65,14 @@ final class RetrievalEval {
     }
 
     /**
-     * Twelve notes from ordinary life: infrastructure, cooking, travel, tooling. Small enough
+     * Fourteen notes from ordinary life: infrastructure, cooking, travel, tooling. Small enough
      * to read, varied enough that a query has to discriminate.
+     *
+     * <p>Two of them exist to be confused with others. "Annual health check" is a medical note
+     * that sits close in meaning to a question about service health, and "Espresso machine" is a
+     * second coffee note next to the pour-over one. Without a note that competes on meaning a
+     * ranking has nothing to get wrong, and the difference between cosine alone and the hybrid
+     * blend cannot show up at all.
      */
     static List<Note> corpus() {
         return List.of(
@@ -142,7 +148,18 @@ final class RetrievalEval {
                         + "process in the loop. Quantizing the weights to eight bits cuts the file "
                         + "and the inference time, and for a sentence encoder the quality loss is "
                         + "small enough that most people cannot see it. The runtime pools threads, so "
-                        + "one session shared across requests beats a session per call."));
+                        + "one session shared across requests beats a session per call."),
+                new Note("Annual health check",
+                        "Booked the yearly physical: blood test, blood pressure, and the usual "
+                        + "questions about sleep and exercise. Everything came back normal except "
+                        + "vitamin D, so a supplement for the winter. The clinic sends a reminder a "
+                        + "month before the next appointment, and the results land in their portal "
+                        + "a week after the visit."),
+                new Note("Espresso machine",
+                        "The machine pulls a double in about twenty five seconds. Grind finer until "
+                        + "the shot runs long, coarser if it chokes. Descale every couple of months "
+                        + "with citric acid, backflush the group head weekly, and the pressure gauge "
+                        + "should sit around nine bar while the pump runs."));
     }
 
     /**
@@ -165,7 +182,11 @@ final class RetrievalEval {
                 Query.of("my loaf came out heavy and wet inside", "Sourdough starter log"),
                 Query.of("how do I get from the landing strip into town?", "Tokyo, day one"),
                 Query.of("a holy place with wood carvings of animals", "Nikko day trip"),
-                Query.of("shrinking the download so it answers sooner", "ONNX runtime notes"));
+                Query.of("shrinking the download so it answers sooner", "ONNX runtime notes"),
+                // Written to be confusable: the medical note is close in meaning to a question
+                // about service health, and the espresso note is a second coffee note.
+                Query.of("how do I check the health of my services?", "Spring Boot actuator"),
+                Query.of("how do I descale the machine?", "Espresso machine"));
     }
 
     /** Splits every note into the chunks the indexer would store for it. */
