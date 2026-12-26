@@ -71,6 +71,16 @@ class StaticPageTest {
     }
 
     @Test
+    void thePageReadsTheSearchResponseShape() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("data.hits"), "hits come from the response object, not a bare array");
+        assertTrue(html.contains("data.tookMs"), "the page shows what the search cost");
+        assertTrue(html.contains("data.embeddingMs"), "and the embedding half of it");
+        assertTrue(html.contains("data.queryMs"), "and the query half");
+    }
+
+    @Test
     void documentTextIsEscapedBeforeItIsRendered() throws IOException {
         String html = page();
 

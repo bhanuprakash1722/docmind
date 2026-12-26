@@ -1,5 +1,9 @@
 package com.docmind.api;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,6 +31,10 @@ import org.springframework.stereotype.Service;
  *
  * <p>Every hit comes back with a snippet: the chunk sentence that best covers the query's
  * content words, so a caller can show why the hit matched.
+ *
+ * <p>The answer also reports what the search cost: the total, the time spent embedding the
+ * query and the time spent in the database query, each of which is also recorded as a timer
+ * ({@value #LATENCY_METRIC}, {@value #EMBEDDING_METRIC}, {@value #QUERY_METRIC}).
  */
 @Service
 public class SearchService {
@@ -37,6 +45,15 @@ public class SearchService {
     /** Ceiling on the hybrid candidate window, so a deep offset cannot pull everything. */
     static final int MAX_CANDIDATES = 500;
 
+    /** Total time to answer one search, from the request arriving to the hits going out. */
+    static final String LATENCY_METRIC = "docmind.search.latency";
+
+    /** Time spent embedding the query, a subset of {@link #LATENCY_METRIC}. */
+    static final String EMBEDDING_METRIC = "docmind.search.embedding.latency";
+
+    /** Time spent in the database query, a subset of {@link #LATENCY_METRIC}. */
+    static final String QUERY_METRIC = "docmind.search.query.latency";
+
     /** Blended score first, then the vector score, then chunk identity so ties are stable. */
     private static final Comparator<SearchHit> HYBRID_ORDER = Comparator
             .comparingDouble(SearchHit::score).reversed()
@@ -46,19 +63,48 @@ public class SearchService {
 
     private final Embedder embedder;
     private final SearchStore store;
+    private final Timer totalTimer;
+    private final Timer embeddingTimer;
+    private final Timer queryTimer;
 
+    /** A service without metrics, for tests and for callers that do not register any. */
     public SearchService(Embedder embedder, SearchStore store) {
-        this.embedder = embedder;
-        this.store = store;
+        this(embedder, store, new SimpleMeterRegistry());
     }
 
-    public List<SearchHit> search(SearchRequest request) {
-        List<SearchHit> hits = ranked(request);
-        if (!request.explainOrDefault()) {
-            return hits;
+    public SearchService(Embedder embedder, SearchStore store, MeterRegistry registry) {
+        this.embedder = embedder;
+        this.store = store;
+        this.totalTimer = Timer.builder(LATENCY_METRIC)
+                .description("Time to answer one search request")
+                .register(registry);
+        this.embeddingTimer = Timer.builder(EMBEDDING_METRIC)
+                .description("Time spent embedding the search query")
+                .register(registry);
+        this.queryTimer = Timer.builder(QUERY_METRIC)
+                .description("Time spent in the search database query")
+                .register(registry);
+    }
+
+    /**
+     * Answers a search and reports what it cost: the hits, the total time inside the service,
+     * and the two halves worth knowing separately - embedding the query and the database
+     * query. Explanations are attached inside the measured span, so the total covers them.
+     */
+    public SearchResponse search(SearchRequest request) {
+        long startNanos = System.nanoTime();
+        Timings timings = new Timings();
+        List<SearchHit> hits = ranked(request, timings);
+        if (request.explainOrDefault()) {
+            List<String> terms = LexicalScore.queryTerms(request.query());
+            hits = hits.stream().map(hit -> explain(hit, terms)).toList();
         }
-        List<String> terms = LexicalScore.queryTerms(request.query());
-        return hits.stream().map(hit -> explain(hit, terms)).toList();
+        long totalNanos = System.nanoTime() - startNanos;
+        totalTimer.record(Duration.ofNanos(totalNanos));
+        embeddingTimer.record(Duration.ofNanos(timings.embeddingNanos));
+        queryTimer.record(Duration.ofNanos(timings.queryNanos));
+        return new SearchResponse(millis(totalNanos), millis(timings.embeddingNanos),
+                millis(timings.queryNanos), hits);
     }
 
     /** Why a hit matched: the query words in its chunk text and in its keyword tags. */
@@ -68,32 +114,60 @@ public class SearchService {
                 LexicalScore.presentTerms(terms, String.join(" ", hit.keywords()))));
     }
 
+    /**
+     * Nanoseconds as milliseconds with three decimals, so the payload stays readable. Rounding
+     * happens at the microsecond, which is finer than any timer here can resolve.
+     */
+    private static double millis(long nanos) {
+        return Math.round(nanos / 1_000.0) / 1_000.0;
+    }
+
+    /** What one ranking cost, filled in as the work happens. */
+    private static final class Timings {
+
+        private long embeddingNanos;
+        private long queryNanos;
+    }
+
     /** The ranked page for a request, before any explanation is attached. */
-    private List<SearchHit> ranked(SearchRequest request) {
+    private List<SearchHit> ranked(SearchRequest request, Timings timings) {
         SearchMode mode = request.modeOrDefault();
         String titleContains = request.titleContainsOrNull();
         List<String> tags = request.tagsOrEmpty();
         List<String> keywords = request.keywordsOrEmpty();
         List<String> terms = LexicalScore.queryTerms(request.query());
         if (mode == SearchMode.KEYWORD) {
-            return keywordSearch(request, terms, titleContains, tags, keywords);
+            return keywordSearch(request, terms, titleContains, tags, keywords, timings);
         }
+        long embeddingStart = System.nanoTime();
         float[] queryVector = embedder.embed(request.query());
+        timings.embeddingNanos = System.nanoTime() - embeddingStart;
         if (mode == SearchMode.HYBRID) {
-            return hybridSearch(request, queryVector, titleContains, tags, keywords, terms);
+            return hybridSearch(request, queryVector, titleContains, tags, keywords, terms, timings);
         }
         if (!request.groupByDocumentOrDefault()) {
             // Nothing to collapse: let the database page the vector ranking directly.
-            return store.findNearest(queryVector, request.limitOrDefault(),
-                            request.offsetOrDefault(), titleContains, tags, keywords).stream()
-                    .map(hit -> withSnippet(hit, terms))
-                    .toList();
+            List<SearchHit> rows = findNearest(queryVector, request.limitOrDefault(),
+                    request.offsetOrDefault(), titleContains, tags, keywords, timings);
+            return rows.stream().map(hit -> withSnippet(hit, terms)).toList();
         }
         int window = window(request.offsetOrDefault(), request.limitOrDefault());
-        return page(store.findNearest(queryVector, window, 0, titleContains, tags, keywords).stream()
+        List<SearchHit> rows = findNearest(queryVector, window, 0, titleContains, tags, keywords,
+                timings);
+        return page(rows.stream()
                 .map(hit -> withSnippet(hit, terms))
                 .sorted(HYBRID_ORDER)
                 .toList(), request);
+    }
+
+    /** The database query, timed on its own so the payload can separate it from the model. */
+    private List<SearchHit> findNearest(float[] queryVector, int limit, int offset,
+            String titleContains, List<String> tags, List<String> keywords, Timings timings) {
+        long start = System.nanoTime();
+        List<SearchHit> rows = store.findNearest(queryVector, limit, offset, titleContains, tags,
+                keywords);
+        timings.queryNanos += System.nanoTime() - start;
+        return rows;
     }
 
     /** Candidate window for in-memory ranking: oversampled, capped, and bounded. */
@@ -131,12 +205,15 @@ public class SearchService {
      * nothing rather than everything.
      */
     private List<SearchHit> keywordSearch(SearchRequest request, List<String> terms,
-            String titleContains, List<String> tags, List<String> keywords) {
+            String titleContains, List<String> tags, List<String> keywords, Timings timings) {
         if (terms.isEmpty()) {
             return List.of();
         }
         int window = window(request.offsetOrDefault(), request.limitOrDefault());
-        return page(store.findByKeywords(terms, window, titleContains, tags, keywords).stream()
+        long start = System.nanoTime();
+        List<SearchHit> rows = store.findByKeywords(terms, window, titleContains, tags, keywords);
+        timings.queryNanos += System.nanoTime() - start;
+        return page(rows.stream()
                 .map(hit -> withKeywordScore(hit, terms))
                 .sorted(HYBRID_ORDER)
                 .toList(), request);
@@ -159,9 +236,12 @@ public class SearchService {
      * rather than of the vector ranking.
      */
     private List<SearchHit> hybridSearch(SearchRequest request, float[] queryVector,
-            String titleContains, List<String> tags, List<String> keywords, List<String> terms) {
+            String titleContains, List<String> tags, List<String> keywords, List<String> terms,
+            Timings timings) {
         int window = window(request.offsetOrDefault(), request.limitOrDefault());
-        return page(store.findNearest(queryVector, window, 0, titleContains, tags, keywords).stream()
+        List<SearchHit> rows = findNearest(queryVector, window, 0, titleContains, tags, keywords,
+                timings);
+        return page(rows.stream()
                 .map(hit -> withSnippet(blend(hit, terms), terms))
                 .sorted(HYBRID_ORDER)
                 .toList(), request);

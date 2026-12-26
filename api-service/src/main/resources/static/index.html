@@ -309,13 +309,12 @@
     var button = $("search-button");
     button.disabled = true;
     setStatus($("search-status"), "Searching (" + body.mode + ")...", false);
-    var started = Date.now();
     request("/api/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
-    }).then(function (hits) {
-      var took = Date.now() - started;
+    }).then(function (data) {
+      var hits = data.hits || [];
       $("results").innerHTML = hits.map(function (hit, index) {
         return renderHit(hit, index, explain);
       }).join("");
@@ -324,7 +323,9 @@
           + "for chunks that are not indexed yet.</li>";
       }
       setStatus($("search-status"), hits.length + " hit" + (hits.length === 1 ? "" : "s")
-        + " in " + took + " ms", false);
+        + " in " + Number(data.tookMs).toFixed(1) + " ms (embedding "
+        + Number(data.embeddingMs).toFixed(1) + " ms, query "
+        + Number(data.queryMs).toFixed(1) + " ms)", false);
     }).catch(function (error) {
       $("results").innerHTML = "";
       setStatus($("search-status"), "Search failed - " + error.message, true);

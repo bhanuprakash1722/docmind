@@ -45,3 +45,4 @@ One meaningful step per day.
 32. [done, Day 32] Retrieval evaluation: fixed corpus and golden queries, recall@k and MRR for the embedding pipeline against the word-overlap baseline
 33. [done, Day 33] Hybrid ranking in the evaluation: one shared blend (`HybridScore`) measured next to semantic and keyword
 34. [done, Day 34] Confusable corpus: competing notes so exact words and meaning disagree, and the blend separates from cosine alone
+35. [done, Day 35] Search latency: tookMs on the response split into embedding and query time, the same three numbers as Micrometer timers, and a measured breakdown

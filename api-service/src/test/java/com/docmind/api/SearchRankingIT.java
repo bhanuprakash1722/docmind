@@ -220,12 +220,12 @@ class SearchRankingIT {
         // Query terms after stopword removal: [orthogonal], which two chunks use word for word.
         String query = "orthogonal";
 
-        List<SearchHit> semantic = service.search(new SearchRequest(query, 10));
+        List<SearchHit> semantic = service.search(new SearchRequest(query, 10)).hits();
         assertEquals(DOC_MID, semantic.get(1).documentId(),
                 "vector order alone puts the 0.8 cosine chunk second");
 
         List<SearchHit> hybrid = service.search(
-                new SearchRequest(query, 10, null, null, null, true));
+                new SearchRequest(query, 10, null, null, null, true)).hits();
 
         assertEquals(4, hybrid.size(), "the candidate window covers every embedded chunk");
         assertEquals(DOC_NEAR, hybrid.get(0).documentId(), "the exact vector match still leads");

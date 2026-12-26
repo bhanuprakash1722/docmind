@@ -2,6 +2,7 @@ package com.docmind.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,6 +23,11 @@ class SearchServiceTest {
     private final SearchStore store = mock(SearchStore.class);
     private final SearchService service = new SearchService(embedder, store);
 
+    /** The hits of a search, which is what most tests here care about. */
+    private List<SearchHit> searchHits(SearchRequest request) {
+        return service.search(request).hits();
+    }
+
     @Test
     void embedsTheQueryAndReturnsNearestChunks() {
         float[] vector = new float[384];
@@ -30,7 +37,7 @@ class SearchServiceTest {
                 new SearchHit(UUID.randomUUID(), "Kafka notes", 0, "Kafka is...", 0.93));
         when(store.findNearest(vector, 5, 0, null, List.of(), List.of())).thenReturn(hits);
 
-        List<SearchHit> result = service.search(new SearchRequest("kafka offsets", null));
+        List<SearchHit> result = searchHits(new SearchRequest("kafka offsets", null));
 
         assertEquals(hits.get(0).documentId(), result.get(0).documentId());
         assertEquals(0.93, result.get(0).score(), 1e-9);
@@ -42,7 +49,7 @@ class SearchServiceTest {
     void defaultsLimitToFiveAndOffsetToZero() {
         when(embedder.embed(eq("q"))).thenReturn(new float[384]);
 
-        service.search(new SearchRequest("q", null));
+        searchHits(new SearchRequest("q", null));
 
         verify(store).findNearest(org.mockito.ArgumentMatchers.any(), eq(5), eq(0),
                 org.mockito.ArgumentMatchers.isNull(), eq(List.of()), eq(List.of()));
@@ -53,7 +60,7 @@ class SearchServiceTest {
         float[] vector = new float[384];
         when(embedder.embed("q")).thenReturn(vector);
 
-        service.search(new SearchRequest("q", 20));
+        searchHits(new SearchRequest("q", 20));
 
         verify(store).findNearest(vector, 20, 0, null, List.of(), List.of());
     }
@@ -63,7 +70,7 @@ class SearchServiceTest {
         float[] vector = new float[384];
         when(embedder.embed("q")).thenReturn(vector);
 
-        service.search(new SearchRequest("q", 10, 30, "  Kafka ", List.of(" AI ", "kafka", "ai")));
+        searchHits(new SearchRequest("q", 10, 30, "  Kafka ", List.of(" AI ", "kafka", "ai")));
 
         verify(store).findNearest(vector, 10, 30, "kafka", List.of("ai", "kafka"), List.of());
     }
@@ -80,7 +87,7 @@ class SearchServiceTest {
         when(store.findNearest(vector, 10, 0, null, List.of(), List.of())).thenReturn(storeOrder);
 
         assertEquals(storeOrder.stream().map(SearchHit::documentId).toList(),
-                service.search(new SearchRequest("q", 10)).stream()
+                searchHits(new SearchRequest("q", 10)).stream()
                         .map(SearchHit::documentId).toList());
     }
 
@@ -97,7 +104,7 @@ class SearchServiceTest {
         SearchRequest request = new SearchRequest("how do consumers read events", 2, null, null,
                 null, true);
 
-        List<SearchHit> hits = service.search(request);
+        List<SearchHit> hits = searchHits(request);
 
         assertEquals(2, hits.size());
         assertEquals(lexicalBest, hits.get(0).documentId(),
@@ -120,7 +127,7 @@ class SearchServiceTest {
                 new SearchHit(first, "First", 0, "unrelated body", 0.9)));
         SearchRequest request = new SearchRequest("kafka offsets", 1, 1, null, null, true);
 
-        List<SearchHit> hits = service.search(request);
+        List<SearchHit> hits = searchHits(request);
 
         assertEquals(1, hits.size());
         assertEquals(first, hits.get(0).documentId(),
@@ -132,7 +139,7 @@ class SearchServiceTest {
         float[] vector = new float[384];
         when(embedder.embed("q")).thenReturn(vector);
 
-        service.search(new SearchRequest("q", 50, 100_000, null, null, true));
+        searchHits(new SearchRequest("q", 50, 100_000, null, null, true));
 
         verify(store).findNearest(vector, SearchService.MAX_CANDIDATES, 0, null, List.of(), List.of());
     }
@@ -147,7 +154,7 @@ class SearchServiceTest {
                 new SearchHit(best, "A", 0, "anything at all", 0.9),
                 new SearchHit(worse, "B", 0, "something else", 0.2)));
 
-        List<SearchHit> hits = service.search(new SearchRequest("how do i do it", 1, null, null,
+        List<SearchHit> hits = searchHits(new SearchRequest("how do i do it", 1, null, null,
                 null, true));
 
         assertEquals(best, hits.get(0).documentId());
@@ -159,11 +166,11 @@ class SearchServiceTest {
         float[] vector = new float[384];
         when(embedder.embed("q")).thenReturn(vector);
 
-        service.search(new SearchRequest("q", 5, null, null, null, false,
+        searchHits(new SearchRequest("q", 5, null, null, null, false,
                 List.of(" Kafka ", "EVENTS", "kafka")));
         verify(store).findNearest(vector, 5, 0, null, List.of(), List.of("kafka", "events"));
 
-        service.search(new SearchRequest("q", 5, null, null, null, true,
+        searchHits(new SearchRequest("q", 5, null, null, null, true,
                 List.of("Kafka")));
         verify(store).findNearest(vector, 20, 0, null, List.of(), List.of("kafka"));
     }
@@ -176,7 +183,7 @@ class SearchServiceTest {
                 new SearchHit(UUID.randomUUID(), "Kafka", 0,
                         "Bread is dense. Consumers read events from the log.", 0.7)));
 
-        SearchHit hit = service.search(new SearchRequest("consumers read events", null)).get(0);
+        SearchHit hit = searchHits(new SearchRequest("consumers read events", null)).get(0);
 
         assertEquals("Consumers read events from the log.", hit.snippet().text());
         assertEquals(List.of("consumers", "read", "events"), hit.snippet().terms());
@@ -190,7 +197,7 @@ class SearchServiceTest {
                 new SearchHit(UUID.randomUUID(), "Kafka", 0,
                         "Bread rises slowly. Kafka tracks offsets per group.", 0.4)));
 
-        SearchHit hit = service.search(new SearchRequest("kafka offsets", 1, null, null, null,
+        SearchHit hit = searchHits(new SearchRequest("kafka offsets", 1, null, null, null,
                 true)).get(0);
 
         assertEquals("Kafka tracks offsets per group.", hit.snippet().text());
@@ -228,7 +235,7 @@ class SearchServiceTest {
                 new SearchHit(partial, "B", 0, "consumers only", 0.0),
                 new SearchHit(best, "A", 0, "consumers read events here", 0.0)));
 
-        List<SearchHit> hits = service.search(new SearchRequest("how do consumers read events", 2,
+        List<SearchHit> hits = searchHits(new SearchRequest("how do consumers read events", 2,
                 null, null, null, null, null, "keyword"));
 
         assertEquals(2, hits.size());
@@ -249,7 +256,7 @@ class SearchServiceTest {
                         new SearchHit(one, "A", 0, "kafka only", 0.0),
                         new SearchHit(both, "B", 0, "kafka offsets", 0.0)));
 
-        List<SearchHit> hits = service.search(new SearchRequest("kafka offsets", 1, 1, null, null,
+        List<SearchHit> hits = searchHits(new SearchRequest("kafka offsets", 1, 1, null, null,
                 null, null, "keyword"));
 
         assertEquals(1, hits.size());
@@ -259,7 +266,7 @@ class SearchServiceTest {
 
     @Test
     void keywordModeWithNoContentWordsMatchesNothing() {
-        List<SearchHit> hits = service.search(new SearchRequest("how do i do it", 5, null, null,
+        List<SearchHit> hits = searchHits(new SearchRequest("how do i do it", 5, null, null,
                 null, null, null, "keyword"));
 
         assertEquals(List.of(), hits);
@@ -278,7 +285,7 @@ class SearchServiceTest {
                 new SearchHit(docA, "A", 1, "second chunk", 0.8),
                 new SearchHit(docB, "B", 0, "other doc", 0.7)));
 
-        List<SearchHit> hits = service.search(new SearchRequest("q", 2, null, null, null, null,
+        List<SearchHit> hits = searchHits(new SearchRequest("q", 2, null, null, null, null,
                 null, null, true));
 
         assertEquals(2, hits.size());
@@ -298,7 +305,7 @@ class SearchServiceTest {
                 new SearchHit(docA, "A", 1, "second", 0.8),
                 new SearchHit(docB, "B", 0, "third", 0.7)));
 
-        List<SearchHit> hits = service.search(new SearchRequest("q", 1, 1, null, null, null, null,
+        List<SearchHit> hits = searchHits(new SearchRequest("q", 1, 1, null, null, null, null,
                 null, true));
 
         assertEquals(1, hits.size());
@@ -321,9 +328,9 @@ class SearchServiceTest {
                         new SearchHit(docA, "A", 1, "kafka only", 0.0),
                         new SearchHit(docB, "B", 0, "offsets alone", 0.0)));
 
-        List<SearchHit> hybrid = service.search(new SearchRequest("kafka", 2, null, null, null,
+        List<SearchHit> hybrid = searchHits(new SearchRequest("kafka", 2, null, null, null,
                 true, null, null, true));
-        List<SearchHit> keyword = service.search(new SearchRequest("kafka offsets", 2, null, null,
+        List<SearchHit> keyword = searchHits(new SearchRequest("kafka offsets", 2, null, null,
                 null, null, null, "keyword", true));
 
         assertEquals(List.of(docA, docB), hybrid.stream().map(SearchHit::documentId).toList());
@@ -339,7 +346,7 @@ class SearchServiceTest {
                         "Consumers read the log at their own pace.", List.of("consumers", "log"),
                         0.8, 0.8, 0.0)));
 
-        SearchHit hit = service.search(new SearchRequest("how do consumers read events", null,
+        SearchHit hit = searchHits(new SearchRequest("how do consumers read events", null,
                 null, null, null, null, null, null, null, true)).get(0);
 
         assertEquals(List.of("consumers", "read"), hit.explanation().matchedTerms());
@@ -354,8 +361,51 @@ class SearchServiceTest {
         when(store.findNearest(vector, 5, 0, null, List.of(), List.of())).thenReturn(List.of(
                 new SearchHit(UUID.randomUUID(), "Kafka", 0, "kafka notes", 0.8)));
 
-        SearchHit hit = service.search(new SearchRequest("kafka", null)).get(0);
+        SearchHit hit = searchHits(new SearchRequest("kafka", null)).get(0);
 
         assertEquals(null, hit.explanation());
+    }
+
+    @Test
+    void reportsTheTimeItSpentEmbeddingAndQuerying() {
+        float[] vector = new float[384];
+        when(embedder.embed("kafka offsets")).thenReturn(vector);
+        when(store.findNearest(vector, 5, 0, null, List.of(), List.of())).thenReturn(List.of(
+                new SearchHit(UUID.randomUUID(), "Kafka notes", 0, "Kafka is...", 0.9)));
+
+        SearchResponse response = service.search(new SearchRequest("kafka offsets", null));
+
+        assertEquals(1, response.hits().size());
+        assertTrue(response.tookMs() >= 0, "a duration, not a guess");
+        assertTrue(response.embeddingMs() >= 0);
+        assertTrue(response.queryMs() >= 0);
+        assertTrue(response.tookMs() + 0.002 >= response.embeddingMs() + response.queryMs(),
+                "both halves are measured inside the total, so they cannot add up to more");
+    }
+
+    @Test
+    void keywordModeReportsNoEmbeddingTime() {
+        when(store.findByKeywords(any(), anyInt(), any(), any(), any())).thenReturn(List.of());
+
+        SearchResponse response = service.search(new SearchRequest("q", 5, null, null, null,
+                null, null, "keyword"));
+
+        assertEquals(0.0, response.embeddingMs(), "keyword mode computes no embedding");
+        verify(embedder, never()).embed(any());
+    }
+
+    @Test
+    void recordsTheLatencyTimers() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        SearchService timed = new SearchService(embedder, store, registry);
+        when(embedder.embed("q")).thenReturn(new float[384]);
+        when(store.findNearest(any(float[].class), anyInt(), anyInt(), any(), any(), any()))
+                .thenReturn(List.of());
+
+        timed.search(new SearchRequest("q", null));
+
+        assertEquals(1, registry.get(SearchService.LATENCY_METRIC).timer().count());
+        assertEquals(1, registry.get(SearchService.EMBEDDING_METRIC).timer().count());
+        assertEquals(1, registry.get(SearchService.QUERY_METRIC).timer().count());
     }
 }

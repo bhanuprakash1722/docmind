@@ -9,6 +9,19 @@ Two Spring Boot services:
 
 ## Status
 
+Day 35: search latency, reported and measured. `POST /api/search` no longer answers with a bare
+array: it answers with `tookMs` and the hits, plus the two halves worth separating - `embeddingMs`
+for the query embedding and `queryMs` for the database query - because the local model is the
+expensive part and the query is the part that grows with the index. The same three numbers are
+Micrometer timers (`docmind.search.latency`, `docmind.search.embedding.latency`,
+`docmind.search.query.latency`) next to the per-call `docmind.embedding.latency` that already
+existed. Measured on 15 queries over the evaluation corpus, 100 samples each, warm: median 3.27 ms
+and 3.54 ms in two runs, of which the embedding is 3.12 ms and 3.38 ms - about 95% - with the
+stubbed database query at 0.013 ms and the rest in ranking and snippets. The same work without the
+service around it (embed and rank only) took 3.14 ms and 3.39 ms, so snippets, paging and the
+timers together cost about 0.13 ms. The response shape changed, so the demo page, its test and
+every README example moved with it in the same commit. 244 tests in `mvn verify`.
+
 Day 34: a corpus that can be confused. The evaluation gained two notes that compete with existing
 ones - a medical "Annual health check" that sits close in meaning to a question about service
 health, and a second coffee note, an espresso machine, next to the pour-over one - plus three
@@ -243,10 +256,15 @@ curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","limit":5,"offset":5,"titleContains":"notes","tags":["kafka"]}'
 
+# the answer carries tookMs next to the hits, split into embeddingMs and queryMs:
+curl -s -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?"}' | jq '{tookMs, embeddingMs, queryMs}'
+
 # every hit carries snippet.text (the best sentence) and snippet.terms (the query words in it):
 curl -s -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
-  -d '{"query":"how do consumers read events?"}' | jq '.[0].snippet'
+  -d '{"query":"how do consumers read events?"}' | jq '.hits[0].snippet'
 
 # ask each hit why it matched (query words in the chunk text and in its keyword tags):
 curl -X POST localhost:8081/api/search \
