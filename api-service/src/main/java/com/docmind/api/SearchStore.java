@@ -33,9 +33,12 @@ public class SearchStore {
                 rs.getInt("chunk_index"),
                 rs.getString("content"),
                 keywords(rs),
+                tags(rs),
                 score,
                 score,
-                0.0);
+                0.0,
+                null,
+                null);
     };
 
     private final JdbcTemplate jdbc;
@@ -54,6 +57,7 @@ public class SearchStore {
         String literal = toVectorLiteral(queryVector);
         StringBuilder sql = new StringBuilder(
                 "SELECT c.document_id, d.title, c.chunk_index, c.content, c.keywords, "
+                        + DOCUMENT_TAGS + ", "
                         + "1 - (c.embedding <=> ?::vector) AS score "
                         + "FROM chunks c JOIN documents d ON d.id = c.document_id "
                         + "WHERE c.embedding IS NOT NULL ");
@@ -97,6 +101,7 @@ public class SearchStore {
         }
         StringBuilder sql = new StringBuilder(
                 "SELECT c.document_id, d.title, c.chunk_index, c.content, c.keywords, "
+                        + DOCUMENT_TAGS + ", "
                         + "0.0 AS score "
                         + "FROM chunks c JOIN documents d ON d.id = c.document_id WHERE (");
         List<Object> params = new ArrayList<>();
@@ -151,6 +156,7 @@ public class SearchStore {
         String literal = toVectorLiteral(queryVector);
         return jdbc.query(
                 "SELECT c.document_id, d.title, c.chunk_index, c.content, c.keywords, "
+                        + DOCUMENT_TAGS + ", "
                         + "1 - (c.embedding <=> ?::vector) AS score "
                         + "FROM chunks c JOIN documents d ON d.id = c.document_id "
                         + "WHERE c.embedding IS NOT NULL "
@@ -160,6 +166,21 @@ public class SearchStore {
     }
 
     /** The chunk's keyword tags as a list; a missing or null array reads as empty. */
+    /** The document's own tags as a text array, ordered so a response is stable. */
+    static final String DOCUMENT_TAGS =
+            "COALESCE(ARRAY(SELECT t.tag FROM document_tags t WHERE t.document_id = d.id "
+                    + "ORDER BY t.tag), '{}') AS tags";
+
+    /** The document tags of one row: what a tag filter matched on, and what facets count. */
+    private static List<String> tags(java.sql.ResultSet rs) throws java.sql.SQLException {
+        java.sql.Array array = rs.getArray("tags");
+        if (array == null) {
+            return List.of();
+        }
+        String[] values = (String[]) array.getArray();
+        return values == null ? List.of() : List.of(values);
+    }
+
     private static List<String> keywords(java.sql.ResultSet rs) throws java.sql.SQLException {
         java.sql.Array array = rs.getArray("keywords");
         if (array == null) {

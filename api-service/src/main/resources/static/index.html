@@ -85,6 +85,14 @@
   .scores { font-variant-numeric: tabular-nums; }
   .explain { flex: 1 1 100%; }
   .empty { color: var(--muted); padding: 8px 2px; }
+  .facets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  .facet {
+    background: #1e2430; border: 1px solid var(--line); border-radius: 999px;
+    padding: 3px 11px; color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .facet:hover { border-color: var(--accent); }
+  .facet b { color: var(--accent); font-weight: 600; margin-left: 5px; }
+  .tag { border-color: #3a4a63; color: var(--accent); }
   footer { color: var(--muted); font-size: 12px; padding: 10px 20px 40px; max-width: 860px; margin: 0 auto; }
   code { background: #0d1015; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 </style>
@@ -147,6 +155,7 @@
   </section>
 
   <p class="status" id="search-status"></p>
+  <div class="facets" id="facets"></div>
   <ol class="results" id="results"></ol>
 
   <section class="panel">
@@ -253,6 +262,21 @@
     });
   }
 
+  // Tag facets come from the same rows as the hits, so a chip says how many documents that
+  // tag would leave. Clicking one narrows the same search with the tag filter.
+  function renderFacets(facets) {
+    $("facets").innerHTML = facets.map(function (facet) {
+      return '<button type="button" class="facet" data-tag="' + escapeHtml(facet.tag) + '">'
+        + escapeHtml(facet.tag) + "<b>" + escapeHtml(facet.count) + "</b></button>";
+    }).join("");
+    Array.prototype.forEach.call($("facets").querySelectorAll(".facet"), function (button) {
+      button.addEventListener("click", function () {
+        $("tags").value = button.getAttribute("data-tag");
+        $("search-form").dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+    });
+  }
+
   function renderHit(hit, index, showExplanation) {
     var snippet = hit.snippet && hit.snippet.text ? hit.snippet.text : hit.content;
     var terms = hit.snippet && hit.snippet.terms ? hit.snippet.terms : [];
@@ -268,6 +292,11 @@
     parts.push('<div class="meta">');
     parts.push('<span class="scores">cosine ' + Number(hit.vectorScore).toFixed(3)
       + " &middot; words " + Number(hit.lexicalScore).toFixed(3) + "</span>");
+    if (hit.tags && hit.tags.length) {
+      parts.push('<span class="kw">' + hit.tags.map(function (tag) {
+        return '<span class="tag">' + escapeHtml(tag) + "</span>";
+      }).join("") + "</span>");
+    }
     if (hit.keywords && hit.keywords.length) {
       parts.push('<span class="kw">' + hit.keywords.map(function (word) {
         return "<span>" + escapeHtml(word) + "</span>";
@@ -294,7 +323,8 @@
     var body = {
       query: query,
       mode: $("mode").value,
-      limit: Number($("limit").value)
+      limit: Number($("limit").value),
+      facets: true
     };
     var titleContains = $("title-contains").value.trim();
     if (titleContains) { body.titleContains = titleContains; }
@@ -322,6 +352,7 @@
         $("results").innerHTML = '<li class="empty">No hits. Add a document below, or try keyword mode '
           + "for chunks that are not indexed yet.</li>";
       }
+      renderFacets(data.facets || []);
       setStatus($("search-status"), hits.length + " hit" + (hits.length === 1 ? "" : "s")
         + " in " + Number(data.tookMs).toFixed(1) + " ms (embedding "
         + Number(data.embeddingMs).toFixed(1) + " ms, query "

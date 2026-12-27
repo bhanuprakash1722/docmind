@@ -50,7 +50,9 @@ class SearchStoreSqlTest {
         assertTrue(issued.contains("JOIN documents"), "hits carry document titles");
         assertTrue(issued.contains("c.keywords"), "hits carry the chunk's keyword tags");
         assertFalse(issued.contains("LIKE"), "no title filter without a titleContains value");
-        assertFalse(issued.contains("document_tags"), "no tag filter without tags");
+        assertFalse(issued.contains("EXISTS (SELECT 1 FROM document_tags"),
+                "no tag filter without tags");
+        assertTrue(issued.contains("AS tags"), "hits carry the document's own tags");
     }
 
     @Test
@@ -230,7 +232,8 @@ class SearchStoreSqlTest {
         assertTrue(issued.contains(" OR "), "a chunk qualifies when it holds any one term");
         assertFalse(issued.contains("c.embedding IS NOT NULL"),
                 "keyword search must also find chunks that are not embedded yet");
-        assertFalse(issued.contains("ORDER BY"), "ranking happens in Java, not in SQL");
+        assertFalse(issued.contains("ORDER BY c."), "ranking happens in Java, not in SQL");
+        assertTrue(issued.contains("AS tags"), "keyword hits carry the document's tags too");
         assertTrue(issued.contains("LIMIT ?"), "the window is bounded");
     }
 

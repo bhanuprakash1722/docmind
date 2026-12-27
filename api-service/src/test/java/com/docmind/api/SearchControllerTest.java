@@ -65,6 +65,25 @@ class SearchControllerTest {
     }
 
     @Test
+    void facetsAreSerializedAndTheFlagIsBound() throws Exception {
+        when(service.search(any(SearchRequest.class))).thenReturn(new SearchResponse(1.5, 0.5, 0.25,
+                List.of(new SearchFacet("kafka", 2), new SearchFacet("ai", 1)), List.of()));
+
+        mockMvc.perform(post("/api/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"facets\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.facets[0].tag").value("kafka"))
+                .andExpect(jsonPath("$.facets[0].count").value(2))
+                .andExpect(jsonPath("$.facets[1].tag").value("ai"));
+
+        org.mockito.ArgumentCaptor<SearchRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(SearchRequest.class);
+        org.mockito.Mockito.verify(service).search(captor.capture());
+        org.junit.jupiter.api.Assertions.assertTrue(captor.getValue().facetsOrDefault());
+    }
+
+    @Test
     void hybridFlagIsBoundAndHitsCarryKeywordsAndComponentScores() throws Exception {
         UUID docId = UUID.randomUUID();
         when(service.search(any(SearchRequest.class))).thenReturn(response(

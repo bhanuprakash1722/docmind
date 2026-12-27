@@ -9,6 +9,18 @@ Two Spring Boot services:
 
 ## Status
 
+Day 36: tag facets. `POST /api/search` takes `facets` (default false) and the answer then carries
+`facets`: every document tag in the candidate window with the number of distinct documents behind
+it, biggest first, capped at ten. They are counted from the rows the search already fetched - the
+same rows the hits come from - so a facet cannot disagree with the page it arrives with, and they
+cost no second query. That is the trade, and it is the honest limit: the counts cover the candidate
+window (up to 500 chunks, or four times the page for a plain semantic search), not the whole index.
+Hits now also carry the document's own `tags` next to the chunk's `keywords`, which is what a tag
+filter matched on and what the counts are made of. The demo page asks for facets and turns them
+into chips: click one and the same search narrows by that tag. The test that matters runs the
+search, then runs it again with each facet's tag, and asserts the two agree - same filter, same
+rows, so a count cannot drift away from the hits. 253 tests in `mvn verify`.
+
 Day 35: search latency, reported and measured. `POST /api/search` no longer answers with a bare
 array: it answers with `tookMs` and the hits, plus the two halves worth separating - `embeddingMs`
 for the query embedding and `queryMs` for the database query - because the local model is the
@@ -280,6 +292,11 @@ curl -X POST localhost:8081/api/search \
 curl -X POST localhost:8081/api/search \
   -H 'Content-Type: application/json' \
   -d '{"query":"how do consumers read events?","mode":"keyword"}'
+
+# tag facets: every document tag in the candidate window with its document count
+curl -s -X POST localhost:8081/api/search \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"how do consumers read events?","facets":true}' | jq '.facets'
 
 # how much is in the index: documents, chunks, embedded chunks, keyword-tagged chunks
 curl localhost:8081/api/stats

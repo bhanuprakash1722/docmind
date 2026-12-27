@@ -5,9 +5,12 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -29,6 +32,11 @@ import org.springframework.stereotype.Service;
  * <p>{@code mode: "keyword"} skips the embedding and ranks by word overlap alone, which also
  * reaches chunks that have not been indexed yet.
  *
+ * <p>{@code facets: true} adds tag counts to the answer: for every document tag in the
+ * candidate window, how many distinct documents carry it. They are counted from the rows the
+ * search already fetched, so a facet cannot disagree with the hits it came with, and no
+ * second query is spent on them.
+ *
  * <p>Every hit comes back with a snippet: the chunk sentence that best covers the query's
  * content words, so a caller can show why the hit matched.
  *
@@ -44,6 +52,9 @@ public class SearchService {
 
     /** Ceiling on the hybrid candidate window, so a deep offset cannot pull everything. */
     static final int MAX_CANDIDATES = 500;
+
+    /** Ceiling on the number of facets in one answer. */
+    static final int MAX_FACETS = 10;
 
     /** Total time to answer one search, from the request arriving to the hits going out. */
     static final String LATENCY_METRIC = "docmind.search.latency";
@@ -88,23 +99,24 @@ public class SearchService {
 
     /**
      * Answers a search and reports what it cost: the hits, the total time inside the service,
-     * and the two halves worth knowing separately - embedding the query and the database
-     * query. Explanations are attached inside the measured span, so the total covers them.
+     * the two halves worth knowing separately - embedding the query and the database query -
+     * and, when asked for, the tag facets of the candidate window. Explanations are attached
+     * inside the measured span, so the total covers them.
      */
     public SearchResponse search(SearchRequest request) {
         long startNanos = System.nanoTime();
-        Timings timings = new Timings();
-        List<SearchHit> hits = ranked(request, timings);
+        Ranking ranking = new Ranking();
+        List<SearchHit> hits = ranked(request, ranking);
         if (request.explainOrDefault()) {
             List<String> terms = LexicalScore.queryTerms(request.query());
             hits = hits.stream().map(hit -> explain(hit, terms)).toList();
         }
         long totalNanos = System.nanoTime() - startNanos;
         totalTimer.record(Duration.ofNanos(totalNanos));
-        embeddingTimer.record(Duration.ofNanos(timings.embeddingNanos));
-        queryTimer.record(Duration.ofNanos(timings.queryNanos));
-        return new SearchResponse(millis(totalNanos), millis(timings.embeddingNanos),
-                millis(timings.queryNanos), hits);
+        embeddingTimer.record(Duration.ofNanos(ranking.embeddingNanos));
+        queryTimer.record(Duration.ofNanos(ranking.queryNanos));
+        return new SearchResponse(millis(totalNanos), millis(ranking.embeddingNanos),
+                millis(ranking.queryNanos), ranking.facets, hits);
     }
 
     /** Why a hit matched: the query words in its chunk text and in its keyword tags. */
@@ -122,38 +134,41 @@ public class SearchService {
         return Math.round(nanos / 1_000.0) / 1_000.0;
     }
 
-    /** What one ranking cost, filled in as the work happens. */
-    private static final class Timings {
+    /** What one ranking produced besides the hits, filled in as the work happens. */
+    private static final class Ranking {
 
         private long embeddingNanos;
         private long queryNanos;
+        private List<SearchFacet> facets = List.of();
     }
 
     /** The ranked page for a request, before any explanation is attached. */
-    private List<SearchHit> ranked(SearchRequest request, Timings timings) {
+    private List<SearchHit> ranked(SearchRequest request, Ranking ranking) {
         SearchMode mode = request.modeOrDefault();
         String titleContains = request.titleContainsOrNull();
         List<String> tags = request.tagsOrEmpty();
         List<String> keywords = request.keywordsOrEmpty();
         List<String> terms = LexicalScore.queryTerms(request.query());
         if (mode == SearchMode.KEYWORD) {
-            return keywordSearch(request, terms, titleContains, tags, keywords, timings);
+            return keywordSearch(request, terms, titleContains, tags, keywords, ranking);
         }
         long embeddingStart = System.nanoTime();
         float[] queryVector = embedder.embed(request.query());
-        timings.embeddingNanos = System.nanoTime() - embeddingStart;
+        ranking.embeddingNanos = System.nanoTime() - embeddingStart;
         if (mode == SearchMode.HYBRID) {
-            return hybridSearch(request, queryVector, titleContains, tags, keywords, terms, timings);
+            return hybridSearch(request, queryVector, titleContains, tags, keywords, terms, ranking);
         }
-        if (!request.groupByDocumentOrDefault()) {
-            // Nothing to collapse: let the database page the vector ranking directly.
+        boolean inMemory = request.groupByDocumentOrDefault() || request.facetsOrDefault();
+        if (!inMemory) {
+            // Nothing to collapse or count: let the database page the vector ranking directly.
             List<SearchHit> rows = findNearest(queryVector, request.limitOrDefault(),
-                    request.offsetOrDefault(), titleContains, tags, keywords, timings);
+                    request.offsetOrDefault(), titleContains, tags, keywords, ranking);
             return rows.stream().map(hit -> withSnippet(hit, terms)).toList();
         }
         int window = window(request.offsetOrDefault(), request.limitOrDefault());
         List<SearchHit> rows = findNearest(queryVector, window, 0, titleContains, tags, keywords,
-                timings);
+                ranking);
+        ranking.facets = facetsOf(rows);
         return page(rows.stream()
                 .map(hit -> withSnippet(hit, terms))
                 .sorted(HYBRID_ORDER)
@@ -162,11 +177,11 @@ public class SearchService {
 
     /** The database query, timed on its own so the payload can separate it from the model. */
     private List<SearchHit> findNearest(float[] queryVector, int limit, int offset,
-            String titleContains, List<String> tags, List<String> keywords, Timings timings) {
+            String titleContains, List<String> tags, List<String> keywords, Ranking ranking) {
         long start = System.nanoTime();
         List<SearchHit> rows = store.findNearest(queryVector, limit, offset, titleContains, tags,
                 keywords);
-        timings.queryNanos += System.nanoTime() - start;
+        ranking.queryNanos += System.nanoTime() - start;
         return rows;
     }
 
@@ -205,14 +220,15 @@ public class SearchService {
      * nothing rather than everything.
      */
     private List<SearchHit> keywordSearch(SearchRequest request, List<String> terms,
-            String titleContains, List<String> tags, List<String> keywords, Timings timings) {
+            String titleContains, List<String> tags, List<String> keywords, Ranking ranking) {
         if (terms.isEmpty()) {
             return List.of();
         }
         int window = window(request.offsetOrDefault(), request.limitOrDefault());
         long start = System.nanoTime();
         List<SearchHit> rows = store.findByKeywords(terms, window, titleContains, tags, keywords);
-        timings.queryNanos += System.nanoTime() - start;
+        ranking.queryNanos += System.nanoTime() - start;
+        ranking.facets = facetsOf(rows);
         return page(rows.stream()
                 .map(hit -> withKeywordScore(hit, terms))
                 .sorted(HYBRID_ORDER)
@@ -237,10 +253,11 @@ public class SearchService {
      */
     private List<SearchHit> hybridSearch(SearchRequest request, float[] queryVector,
             String titleContains, List<String> tags, List<String> keywords, List<String> terms,
-            Timings timings) {
+            Ranking ranking) {
         int window = window(request.offsetOrDefault(), request.limitOrDefault());
         List<SearchHit> rows = findNearest(queryVector, window, 0, titleContains, tags, keywords,
-                timings);
+                ranking);
+        ranking.facets = facetsOf(rows);
         return page(rows.stream()
                 .map(hit -> withSnippet(blend(hit, terms), terms))
                 .sorted(HYBRID_ORDER)
@@ -249,21 +266,39 @@ public class SearchService {
 
     private static SearchHit blend(SearchHit hit, List<String> terms) {
         double lexical = LexicalScore.overlap(terms, hit.content());
-        double blended = HybridScore.blend(hit.vectorScore(), lexical);
-        return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
-                hit.keywords(), blended, hit.vectorScore(), lexical, hit.snippet());
+        return hit.withScores(HybridScore.blend(hit.vectorScore(), lexical), hit.vectorScore(),
+                lexical);
     }
 
     /** Keyword mode: the score is the word-overlap share, and no vector is involved. */
     private static SearchHit withKeywordScore(SearchHit hit, List<String> terms) {
         double overlap = LexicalScore.overlap(terms, hit.content());
-        return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
-                hit.keywords(), overlap, 0.0, overlap, SnippetExtractor.of(hit.content(), terms));
+        return hit.withScores(overlap, 0.0, overlap)
+                .withSnippet(SnippetExtractor.of(hit.content(), terms));
     }
 
     private static SearchHit withSnippet(SearchHit hit, List<String> terms) {
-        return new SearchHit(hit.documentId(), hit.title(), hit.chunkIndex(), hit.content(),
-                hit.keywords(), hit.score(), hit.vectorScore(), hit.lexicalScore(),
-                SnippetExtractor.of(hit.content(), terms));
+        return hit.withSnippet(SnippetExtractor.of(hit.content(), terms));
+    }
+
+    /**
+     * Tag facets over the rows a search already fetched: for each document tag, how many
+     * distinct documents carry it. Counting from these rows is what keeps a facet in step with
+     * the hits - the same filter produced both - instead of asking the database a second
+     * question that could answer differently.
+     */
+    static List<SearchFacet> facetsOf(List<SearchHit> rows) {
+        Map<String, Set<UUID>> documentsByTag = new HashMap<>();
+        for (SearchHit hit : rows) {
+            for (String tag : hit.tags()) {
+                documentsByTag.computeIfAbsent(tag, key -> new HashSet<>()).add(hit.documentId());
+            }
+        }
+        return documentsByTag.entrySet().stream()
+                .map(entry -> new SearchFacet(entry.getKey(), entry.getValue().size()))
+                .sorted(Comparator.comparingInt(SearchFacet::count).reversed()
+                        .thenComparing(SearchFacet::tag))
+                .limit(MAX_FACETS)
+                .toList();
     }
 }

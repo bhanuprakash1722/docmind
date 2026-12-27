@@ -81,6 +81,16 @@ class StaticPageTest {
     }
 
     @Test
+    void thePageAsksForFacetsAndCanNarrowByOne() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("facets: true"), "the page asks for tag facets");
+        assertTrue(html.contains("data.facets"), "and renders them");
+        assertTrue(html.contains("data-tag"), "a facet chip carries the tag it narrows by");
+        assertTrue(html.contains("hit.tags"), "hits show the document's own tags");
+    }
+
+    @Test
     void documentTextIsEscapedBeforeItIsRendered() throws IOException {
         String html = page();
 

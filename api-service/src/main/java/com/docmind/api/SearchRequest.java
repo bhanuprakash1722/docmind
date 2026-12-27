@@ -37,27 +37,36 @@ public record SearchRequest(
         @Size(max = 10) List<@NotBlank @Size(max = 50) String> keywords,
         @Size(max = 20) String mode,
         Boolean groupByDocument,
-        Boolean explain) {
+        Boolean explain,
+        Boolean facets) {
 
     public static final int DEFAULT_LIMIT = 5;
 
+    /** The request without the facets flag, so older call sites keep their arity. */
+    public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
+            List<String> tags, Boolean hybrid, List<String> keywords, String mode,
+            Boolean groupByDocument, Boolean explain) {
+        this(query, limit, offset, titleContains, tags, hybrid, keywords, mode, groupByDocument,
+                explain, null);
+    }
+
     public SearchRequest(String query, Integer limit) {
-        this(query, limit, null, null, null, null, null, null, null, null);
+        this(query, limit, null, null, null, null, null, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags) {
-        this(query, limit, offset, titleContains, tags, null, null, null, null, null);
+        this(query, limit, offset, titleContains, tags, null, null, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags, Boolean hybrid) {
-        this(query, limit, offset, titleContains, tags, hybrid, null, null, null, null);
+        this(query, limit, offset, titleContains, tags, hybrid, null, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
             List<String> tags, Boolean hybrid, List<String> keywords) {
-        this(query, limit, offset, titleContains, tags, hybrid, keywords, null, null, null);
+        this(query, limit, offset, titleContains, tags, hybrid, keywords, null, null, null, null);
     }
 
     public SearchRequest(String query, Integer limit, Integer offset, String titleContains,
@@ -69,7 +78,7 @@ public record SearchRequest(
             List<String> tags, Boolean hybrid, List<String> keywords, String mode,
             Boolean groupByDocument) {
         this(query, limit, offset, titleContains, tags, hybrid, keywords, mode, groupByDocument,
-                null);
+                null, null);
     }
 
     public int limitOrDefault() {
@@ -91,6 +100,11 @@ public record SearchRequest(
     /** Whether each hit carries an explanation of why it matched. */
     public boolean explainOrDefault() {
         return Boolean.TRUE.equals(explain);
+    }
+
+    /** Whether the answer carries tag facets counted over the candidate window. */
+    public boolean facetsOrDefault() {
+        return Boolean.TRUE.equals(facets);
     }
 
     /** Whether hits are collapsed to one per document (the best one) before paging. */
