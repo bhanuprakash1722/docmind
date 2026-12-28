@@ -28,6 +28,16 @@ class StaticPageTest {
         }
     }
 
+    private static int count(String text, String needle) {
+        int found = 0;
+        int index = text.indexOf(needle);
+        while (index >= 0) {
+            found++;
+            index = text.indexOf(needle, index + needle.length());
+        }
+        return found;
+    }
+
     @Test
     void theDemoPageIsWhereSpringBootServesStaticResources() throws IOException {
         String html = page();
@@ -88,6 +98,22 @@ class StaticPageTest {
         assertTrue(html.contains("data.facets"), "and renders them");
         assertTrue(html.contains("data-tag"), "a facet chip carries the tag it narrows by");
         assertTrue(html.contains("hit.tags"), "hits show the document's own tags");
+    }
+
+    @Test
+    void aNewSearchAlwaysStartsAtPageOne() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("id=\"prev-page\"") && html.contains("id=\"next-page\""),
+                "the page can move between pages");
+        assertTrue(html.contains("if (!keepPage) { pageOffset = 0; }"),
+                "a search that is not a page step resets the offset");
+        assertEquals(1, count(html, "keepPage: true"),
+                "only the page stepper keeps the offset; everything else starts at page one");
+        assertTrue(html.contains("pageOffset = 0; });"),
+                "changing the page size or the mode also drops back to page one");
+        assertTrue(html.contains("dispatchEvent(new Event(\"submit\""),
+                "a facet click runs a normal search, so it resets the page too");
     }
 
     @Test

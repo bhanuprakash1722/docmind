@@ -47,3 +47,4 @@ One meaningful step per day.
 34. [done, Day 34] Confusable corpus: competing notes so exact words and meaning disagree, and the blend separates from cosine alone
 35. [done, Day 35] Search latency: tookMs on the response split into embedding and query time, the same three numbers as Micrometer timers, and a measured breakdown
 36. [done, Day 36] Tag facets on search: document tags with counts, counted from the rows the hits came from, and clickable in the demo page
+37. [done, Day 37] Paging on the demo page: Previous/Next over the ranking, and every change of query, mode, page size or filter drops back to page one

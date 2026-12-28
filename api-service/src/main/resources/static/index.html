@@ -86,6 +86,8 @@
   .explain { flex: 1 1 100%; }
   .empty { color: var(--muted); padding: 8px 2px; }
   .facets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  .pager { display: flex; align-items: center; gap: 12px; margin: 2px 0 20px; }
+  .pager button:disabled { opacity: 0.4; cursor: default; }
   .facet {
     background: #1e2430; border: 1px solid var(--line); border-radius: 999px;
     padding: 3px 11px; color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
@@ -157,6 +159,11 @@
   <p class="status" id="search-status"></p>
   <div class="facets" id="facets"></div>
   <ol class="results" id="results"></ol>
+  <div class="pager" id="pager" style="display: none;">
+    <button type="button" class="facet" id="prev-page">&larr; Previous</button>
+    <span id="page-label"></span>
+    <button type="button" class="facet" id="next-page">Next &rarr;</button>
+  </div>
 
   <section class="panel">
     <h2>Add a document</h2>
@@ -316,15 +323,23 @@
     return parts.join("");
   }
 
-  function search(event) {
-    event.preventDefault();
+  // The offset of the page on screen. Every new search - a new query, a changed mode, limit or
+  // filter, a facet click - resets it, so a facet clicked on page three lands on page one of the
+  // narrowed search instead of asking for a filtered page three that may not exist.
+  var pageOffset = 0;
+
+  function search(event, options) {
+    if (event) { event.preventDefault(); }
+    var keepPage = !!(options && options.keepPage);
     var query = $("query").value.trim();
     if (!query) { return; }
+    if (!keepPage) { pageOffset = 0; }
     var body = {
       query: query,
       mode: $("mode").value,
       limit: Number($("limit").value),
-      facets: true
+      facets: true,
+      offset: pageOffset
     };
     var titleContains = $("title-contains").value.trim();
     if (titleContains) { body.titleContains = titleContains; }
@@ -353,6 +368,7 @@
           + "for chunks that are not indexed yet.</li>";
       }
       renderFacets(data.facets || []);
+      renderPager(hits.length, body.limit);
       setStatus($("search-status"), hits.length + " hit" + (hits.length === 1 ? "" : "s")
         + " in " + Number(data.tookMs).toFixed(1) + " ms (embedding "
         + Number(data.embeddingMs).toFixed(1) + " ms, query "
@@ -363,6 +379,21 @@
     }).then(function () {
       button.disabled = false;
     });
+  }
+
+  // One page of the ranking at a time: the page number is the offset over the limit, Previous
+  // is disabled on the first page and Next when the page came back short.
+  function renderPager(count, limit) {
+    var page = Math.floor(pageOffset / limit) + 1;
+    $("pager").style.display = count ? "flex" : "none";
+    $("page-label").textContent = "Page " + page;
+    $("prev-page").disabled = pageOffset === 0;
+    $("next-page").disabled = count < limit;
+  }
+
+  function stepPage(direction) {
+    pageOffset = Math.max(0, pageOffset + direction * Number($("limit").value));
+    search(null, { keepPage: true });
   }
 
   function addDocument(event) {
@@ -394,6 +425,11 @@
   }
 
   $("search-form").addEventListener("submit", search);
+  $("prev-page").addEventListener("click", function () { stepPage(-1); });
+  $("next-page").addEventListener("click", function () { stepPage(1); });
+  // A new page size is a new page one, so a later Next cannot continue an old page number.
+  $("limit").addEventListener("change", function () { pageOffset = 0; });
+  $("mode").addEventListener("change", function () { pageOffset = 0; });
   $("document-form").addEventListener("submit", addDocument);
   loadStats();
 })();

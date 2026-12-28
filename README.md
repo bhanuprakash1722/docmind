@@ -9,6 +9,18 @@ Two Spring Boot services:
 
 ## Status
 
+Day 37: paging on the demo page. The page moves through a ranking instead of showing the first five
+hits and stopping: Previous and Next step by the page size, the page number is the offset over the
+limit, Previous is disabled on the first page and Next when a page comes back short. The rule that
+matters is that a page number cannot outlive the search it belongs to - a new query, a changed mode,
+limit or filter, and a facet click all reset the offset, so a tag clicked on page three lands on page
+one of the narrowed search instead of asking for a filtered page three. Changing the page size resets
+the page too, because page three of five is not page three of twenty. Verified in a browser against a
+stub API that records every request: search, Next (offset 5), facet click (offset 0 with the tag),
+page size 10 (offset 0), Next again (offset 10). The page test pins the structure that makes that
+true - only the page stepper keeps the offset - since a static page has no JVM in CI to run its
+JavaScript. 254 tests in `mvn verify`.
+
 Day 36: tag facets. `POST /api/search` takes `facets` (default false) and the answer then carries
 `facets`: every document tag in the candidate window with the number of distinct documents behind
 it, biggest first, capped at ten. They are counted from the rows the search already fetched - the
@@ -326,7 +338,8 @@ of `curl`, plus the index counts and a box to add a document:
 ![DocMind demo page](docs/demo-page.png)
 
 It is one file (`api-service/src/main/resources/static/index.html`) with inline CSS and
-JavaScript: no build step, no framework, no CDN, so it works offline. Document text is escaped
+JavaScript: no build step, no framework, no CDN, so it works offline. The page pages through the
+ranking, asks for tag facets and turns them into chips you can click to narrow the search. Document text is escaped
 before it is rendered. The screenshot was taken by rendering the page in headless Chrome
 against stub API responses, because this environment has no PostgreSQL or Kafka; the page has
 not been exercised against the running stack.
