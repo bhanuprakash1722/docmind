@@ -9,6 +9,17 @@ Two Spring Boot services:
 
 ## Status
 
+Day 38: "more like this" in the page. Every hit now has a button that asks the related-chunks
+endpoint for the chunks nearest to that hit's own embedding and shows them in place, with their
+titles, chunk numbers, scores and text; the button toggles to "Hide related", and an unindexed
+chunk or an empty neighbourhood says so instead of failing silently. It is the existing
+`GET /api/documents/{id}/chunks/{index}/related` endpoint, so nothing new on the server: the page
+just stops hiding a capability that was already there. Related hits carry no snippet (there is no
+query for one to match), which is why they show their text rather than a highlighted sentence.
+Checked in a browser against a stub API: the first hit expands, the second stays closed, and the
+label flips. The page test pins the call, the encoding of the chunk index and the escaping of the
+returned text. 255 tests in `mvn verify`.
+
 Day 37: paging on the demo page. The page moves through a ranking instead of showing the first five
 hits and stopping: Previous and Next step by the page size, the page number is the offset over the
 limit, Previous is disabled on the first page and Next when a page comes back short. The rule that
@@ -339,7 +350,8 @@ of `curl`, plus the index counts and a box to add a document:
 
 It is one file (`api-service/src/main/resources/static/index.html`) with inline CSS and
 JavaScript: no build step, no framework, no CDN, so it works offline. The page pages through the
-ranking, asks for tag facets and turns them into chips you can click to narrow the search. Document text is escaped
+ranking, asks for tag facets and turns them into chips you can click to narrow the search, and every
+hit can open the chunks nearest to it. Document text is escaped
 before it is rendered. The screenshot was taken by rendering the page in headless Chrome
 against stub API responses, because this environment has no PostgreSQL or Kafka; the page has
 not been exercised against the running stack.

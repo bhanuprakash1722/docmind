@@ -101,6 +101,21 @@ class StaticPageTest {
     }
 
     @Test
+    void everyHitCanAskForWhatIsNearIt() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("\"/api/documents/\""), "the related call starts at the documents path");
+        assertTrue(html.contains("\"/chunks/\"") && html.contains("\"/related?limit=5\""),
+                "it asks the related-chunks endpoint for the hit's own chunk");
+        assertTrue(html.contains("encodeURIComponent(button.getAttribute(\"data-chunk\"))"),
+                "the chunk index comes from the hit, encoded rather than pasted in");
+        assertTrue(html.contains("data-doc=\""), "each hit carries the document id to ask about");
+        assertTrue(html.contains("function renderRelated"), "related chunks are rendered");
+        assertTrue(html.contains("escapeHtml(hit.content)"), "and their text is escaped like the rest");
+        assertTrue(html.contains("function wireRelated"), "the buttons are wired after a search");
+    }
+
+    @Test
     void aNewSearchAlwaysStartsAtPageOne() throws IOException {
         String html = page();
 

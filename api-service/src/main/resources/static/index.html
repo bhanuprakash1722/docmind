@@ -88,6 +88,15 @@
   .facets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
   .pager { display: flex; align-items: center; gap: 12px; margin: 2px 0 20px; }
   .pager button:disabled { opacity: 0.4; cursor: default; }
+  .hit-actions { margin-top: 12px; }
+  .related { margin-top: 10px; }
+  .related-head {
+    margin: 0 0 6px; font-size: 11px; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .related-hit { border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 10px; }
+  .related-hit .snippet { margin: 6px 0 0; color: var(--muted); }
+  .related-empty { margin: 0; color: var(--muted); font-size: 13px; }
   .facet {
     background: #1e2430; border: 1px solid var(--line); border-radius: 999px;
     padding: 3px 11px; color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
@@ -319,6 +328,10 @@
       parts.push('<span class="explain">' + escapeHtml(text) + "</span>");
     }
     parts.push("</div>");
+    parts.push('<div class="hit-actions"><button type="button" class="facet" data-doc="'
+      + escapeHtml(hit.documentId) + '" data-chunk="' + escapeHtml(hit.chunkIndex)
+      + '">More like this</button></div>');
+    parts.push('<div class="related"></div>');
     parts.push("</li>");
     return parts.join("");
   }
@@ -367,6 +380,7 @@
         $("results").innerHTML = '<li class="empty">No hits. Add a document below, or try keyword mode '
           + "for chunks that are not indexed yet.</li>";
       }
+      wireRelated();
       renderFacets(data.facets || []);
       renderPager(hits.length, body.limit);
       setStatus($("search-status"), hits.length + " hit" + (hits.length === 1 ? "" : "s")
@@ -379,6 +393,48 @@
     }).then(function () {
       button.disabled = false;
     });
+  }
+
+  // "More like this" asks the related-chunks endpoint for the chunks nearest to the hit's own
+  // embedding and shows them in place, so a reader can follow the thread without a new query.
+  function wireRelated() {
+    Array.prototype.forEach.call(document.querySelectorAll(".hit-actions button"),
+      function (button) {
+        button.addEventListener("click", function () { toggleRelated(button); });
+      });
+  }
+
+  function toggleRelated(button) {
+    var panel = button.parentNode.nextElementSibling;
+    if (panel.getAttribute("data-open") === "true") {
+      panel.innerHTML = "";
+      panel.setAttribute("data-open", "false");
+      button.textContent = "More like this";
+      return;
+    }
+    button.disabled = true;
+    var path = "/api/documents/" + encodeURIComponent(button.getAttribute("data-doc"))
+      + "/chunks/" + encodeURIComponent(button.getAttribute("data-chunk")) + "/related?limit=5";
+    request(path).then(function (hits) {
+      panel.innerHTML = hits.length
+        ? '<p class="related-head">Nearest to this chunk</p>' + hits.map(renderRelated).join("")
+        : '<p class="related-empty">Nothing else is near this chunk yet.</p>';
+      panel.setAttribute("data-open", "true");
+      button.textContent = "Hide related";
+    }).catch(function (error) {
+      panel.innerHTML = '<p class="related-empty">' + escapeHtml(error.message) + "</p>";
+      panel.setAttribute("data-open", "true");
+      button.textContent = "Hide related";
+    }).then(function () {
+      button.disabled = false;
+    });
+  }
+
+  function renderRelated(hit) {
+    return '<div class="related-hit"><span class="hit-title">' + escapeHtml(hit.title)
+      + '</span> <span class="chunk">chunk ' + escapeHtml(hit.chunkIndex) + "</span> "
+      + '<span class="score">' + Number(hit.score).toFixed(3) + "</span>"
+      + '<p class="snippet">' + escapeHtml(hit.content) + "</p></div>";
   }
 
   // One page of the ranking at a time: the page number is the offset over the limit, Previous
