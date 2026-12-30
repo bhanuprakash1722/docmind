@@ -49,3 +49,4 @@ One meaningful step per day.
 36. [done, Day 36] Tag facets on search: document tags with counts, counted from the rows the hits came from, and clickable in the demo page
 37. [done, Day 37] Paging on the demo page: Previous/Next over the ranking, and every change of query, mode, page size or filter drops back to page one
 38. [done, Day 38] "More like this" on every hit in the demo page, using the related-chunks endpoint
+39. [done, Day 39] Document view in the demo page: document list, indexing progress, chunk list with previews, and a reindex button

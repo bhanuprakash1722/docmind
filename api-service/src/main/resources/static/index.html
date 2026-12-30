@@ -97,6 +97,21 @@
   .related-hit { border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 10px; }
   .related-hit .snippet { margin: 6px 0 0; color: var(--muted); }
   .related-empty { margin: 0; color: var(--muted); font-size: 13px; }
+  .documents { list-style: none; margin: 0; padding: 0; }
+  .document {
+    display: flex; align-items: baseline; gap: 10px; padding: 9px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .document:last-child { border-bottom: 0; }
+  .document .when { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .doc-detail { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+  .doc-detail h3 { margin: 0 0 6px; font-size: 15px; }
+  .doc-meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
+  .chunks { list-style: none; margin: 10px 0 0; padding: 0; }
+  .chunk-row { border-top: 1px solid var(--line); padding: 9px 0; font-size: 13px; }
+  .chunk-row .preview { color: var(--muted); display: block; margin-top: 4px; }
+  .ok { color: var(--good); }
+  .pending { color: var(--muted); }
   .facet {
     background: #1e2430; border: 1px solid var(--line); border-radius: 999px;
     padding: 3px 11px; color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
@@ -173,6 +188,13 @@
     <span id="page-label"></span>
     <button type="button" class="facet" id="next-page">Next &rarr;</button>
   </div>
+
+  <section class="panel">
+    <h2>Documents</h2>
+    <p class="status" id="documents-status"></p>
+    <ul class="documents" id="documents"></ul>
+    <div id="document-detail"></div>
+  </section>
 
   <section class="panel">
     <h2>Add a document</h2>
@@ -395,6 +417,105 @@
     });
   }
 
+  // The document view: the list, then one document with its indexing progress and chunks.
+  // Everything it shows comes from endpoints the API already had; the point is to make a
+  // document that failed to index visible, and give it a reindex button.
+  function loadDocuments() {
+    setStatus($("documents-status"), "Loading...", false);
+    request("/api/documents").then(function (documents) {
+      $("documents").innerHTML = documents.map(function (doc) {
+        return '<li class="document"><span class="hit-title">' + escapeHtml(doc.title) + "</span>"
+          + '<span class="kw">' + (doc.tags || []).map(function (tag) {
+            return '<span class="tag">' + escapeHtml(tag) + "</span>";
+          }).join("") + "</span>"
+          + '<span class="when">' + escapeHtml((doc.createdAt || "").slice(0, 10)) + "</span>"
+          + '<button type="button" class="facet" data-open="' + escapeHtml(doc.id)
+          + '">Open</button></li>';
+      }).join("");
+      Array.prototype.forEach.call($("documents").querySelectorAll("button[data-open]"),
+        function (button) {
+          button.addEventListener("click", function () {
+            openDocument(button.getAttribute("data-open"));
+          });
+        });
+      setStatus($("documents-status"), documents.length
+        + " document" + (documents.length === 1 ? "" : "s"), false);
+    }).catch(function (error) {
+      setStatus($("documents-status"), "Could not list documents - " + error.message, true);
+    });
+  }
+
+  function openDocument(id) {
+    var base = "/api/documents/" + encodeURIComponent(id);
+    $("document-detail").innerHTML = '<p class="status">Loading document...</p>';
+    Promise.all([request(base), request(base + "/chunks")]).then(function (results) {
+      var doc = results[0];
+      var chunks = results[1] || [];
+      var indexing = doc.indexing;
+      var progress = indexing
+        ? indexing.embeddedChunks + " of " + indexing.chunks + " chunks embedded"
+          + (indexing.ready ? ' - <span class="ok">ready to search</span>'
+                            : ' - <span class="pending">still indexing</span>')
+        : "indexing progress unknown";
+      var parts = ['<div class="doc-detail">'];
+      parts.push("<h3>" + escapeHtml(doc.title) + "</h3>");
+      parts.push('<div class="doc-meta"><span>' + progress + "</span>"
+        + '<span class="kw">' + (doc.tags || []).map(function (tag) {
+          return '<span class="tag">' + escapeHtml(tag) + "</span>";
+        }).join("") + "</span>"
+        + "<span>" + escapeHtml((doc.createdAt || "").slice(0, 19).replace("T", " ")) + "</span>"
+        + "</div>");
+      parts.push('<p class="snippet">' + escapeHtml((doc.body || "").slice(0, 400))
+        + ((doc.body || "").length > 400 ? "..." : "") + "</p>");
+      parts.push('<div class="hit-actions"><button type="button" class="facet" id="reindex" '
+        + 'data-doc="' + escapeHtml(doc.id) + '">Reindex</button> '
+        + '<button type="button" class="facet" id="close-document">Close</button></div>');
+      parts.push(chunks.length ? '<ul class="chunks">' + chunks.map(function (chunk) {
+        return '<li class="chunk-row">chunk ' + escapeHtml(chunk.index) + " &middot; "
+          + escapeHtml(chunk.length) + " chars &middot; "
+          + (chunk.indexed ? '<span class="ok">embedded</span>'
+                           : '<span class="pending">not embedded</span>')
+          + (chunk.keywords && chunk.keywords.length
+            ? ' <span class="kw">' + chunk.keywords.map(function (word) {
+              return "<span>" + escapeHtml(word) + "</span>";
+            }).join("") + "</span>"
+            : "")
+          + '<span class="preview">' + escapeHtml(chunk.preview) + "</span></li>";
+      }).join("") + "</ul>" : '<p class="related-empty">No chunks yet - this document has not '
+        + "been indexed.</p>");
+      parts.push('<p class="status" id="document-action"></p>');
+      parts.push("</div>");
+      $("document-detail").innerHTML = parts.join("");
+      $("reindex").addEventListener("click", function () {
+        reindex(doc.id);
+      });
+      $("close-document").addEventListener("click", function () {
+        $("document-detail").innerHTML = "";
+      });
+    }).catch(function (error) {
+      $("document-detail").innerHTML = '<p class="status error">Could not open the document - '
+        + escapeHtml(error.message) + "</p>";
+    });
+  }
+
+  // Reindex republishes the document-created event; the answer says the request was taken,
+  // not that the chunks are ready, so the page says the same thing.
+  function reindex(id) {
+    var button = $("reindex");
+    button.disabled = true;
+    setStatus($("document-action"), "Asking for a reindex...", false);
+    request("/api/documents/" + encodeURIComponent(id) + "/reindex", { method: "POST" })
+      .then(function (answer) {
+        setStatus($("document-action"), "Reindex " + answer.status
+          + " - the indexer-service will rebuild this document's chunks.", false);
+        loadDocuments();
+      }).catch(function (error) {
+        setStatus($("document-action"), "Reindex failed - " + error.message, true);
+      }).then(function () {
+        button.disabled = false;
+      });
+  }
+
   // "More like this" asks the related-chunks endpoint for the chunks nearest to the hit's own
   // embedding and shows them in place, so a reader can follow the thread without a new query.
   function wireRelated() {
@@ -480,6 +601,7 @@
     });
   }
 
+  loadDocuments();
   $("search-form").addEventListener("submit", search);
   $("prev-page").addEventListener("click", function () { stepPage(-1); });
   $("next-page").addEventListener("click", function () { stepPage(1); });

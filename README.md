@@ -9,6 +9,18 @@ Two Spring Boot services:
 
 ## Status
 
+Day 39: a document view in the page. The demo page now lists the documents and opens one: its tags
+and creation time, its indexing progress in the words the API uses ("2 of 3 chunks embedded - still
+indexing" or "ready to search"), the body, and every chunk with its length, whether it carries an
+embedding and the keywords the indexer gave it. A Reindex button republishes the document-created
+event and the page reports what the endpoint reports - that the request was taken, not that the
+chunks are ready. That is the state a document that failed to index shows, and until now the page
+had no way to show it at all. Nothing new on the server: the list, the single read, the chunk
+listing and the reindex endpoint all already existed. Checked in a browser against a stub API: the
+list loads, opening a document shows its three chunks with one unembedded, and the reindex answer
+appears under it. The page test pins the calls, the progress fields and the escaping. 256 tests in
+`mvn verify`.
+
 Day 38: "more like this" in the page. Every hit now has a button that asks the related-chunks
 endpoint for the chunks nearest to that hit's own embedding and shows them in place, with their
 titles, chunk numbers, scores and text; the button toggles to "Hide related", and an unindexed
@@ -350,8 +362,11 @@ of `curl`, plus the index counts and a box to add a document:
 
 It is one file (`api-service/src/main/resources/static/index.html`) with inline CSS and
 JavaScript: no build step, no framework, no CDN, so it works offline. The page pages through the
-ranking, asks for tag facets and turns them into chips you can click to narrow the search, and every
-hit can open the chunks nearest to it. Document text is escaped
+ranking, asks for tag facets and turns them into chips you can click to narrow the search, every hit
+can open the chunks nearest to it, and the documents panel opens one document with its indexing
+progress and chunks:
+
+![Document view](docs/document-view.png) Document text is escaped
 before it is rendered. The screenshot was taken by rendering the page in headless Chrome
 against stub API responses, because this environment has no PostgreSQL or Kafka; the page has
 not been exercised against the running stack.

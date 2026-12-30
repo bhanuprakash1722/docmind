@@ -101,6 +101,20 @@ class StaticPageTest {
     }
 
     @Test
+    void thePageShowsDocumentsWithTheirIndexingProgress() throws IOException {
+        String html = page();
+
+        assertTrue(html.contains("loadDocuments"), "the page lists the documents");
+        assertTrue(html.contains("\"/api/documents\""), "from the documents endpoint");
+        assertTrue(html.contains("\"/chunks\""), "and asks for a document's chunks");
+        assertTrue(html.contains("indexing.embeddedChunks") && html.contains("indexing.ready"),
+                "the detail shows indexing progress, not just the text");
+        assertTrue(html.contains("/reindex"), "and offers a reindex for a document that failed");
+        assertTrue(html.contains("escapeHtml(chunk.preview)"), "chunk previews are escaped");
+        assertTrue(html.contains("escapeHtml(doc.title)"), "document titles are escaped");
+    }
+
+    @Test
     void everyHitCanAskForWhatIsNearIt() throws IOException {
         String html = page();
 
