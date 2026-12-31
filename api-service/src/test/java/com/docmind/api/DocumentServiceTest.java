@@ -29,6 +29,9 @@ class DocumentServiceTest {
     @Mock
     private ChunkCountStore chunkCounts;
 
+    @Mock
+    private ChunkDeleteStore chunkDeletes;
+
     @InjectMocks
     private DocumentService service;
 
@@ -181,13 +184,14 @@ class DocumentServiceTest {
     }
 
     @Test
-    void deleteRemovesExistingDocument() {
+    void deleteRemovesExistingDocumentAndItsChunks() {
         Document stored = new Document("a", "one");
         when(repository.findById(stored.getId())).thenReturn(Optional.of(stored));
 
         service.delete(stored.getId());
 
         verify(repository).delete(stored);
+        verify(chunkDeletes).deleteByDocumentId(stored.getId());
     }
 
     @Test
@@ -197,5 +201,6 @@ class DocumentServiceTest {
 
         assertThrows(DocumentNotFoundException.class, () -> service.delete(id));
         verify(repository, never()).delete(any(Document.class));
+        verify(chunkDeletes, never()).deleteByDocumentId(any(UUID.class));
     }
 }

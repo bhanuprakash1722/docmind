@@ -9,6 +9,21 @@ Two Spring Boot services:
 
 ## Status
 
+Day 40: a delete that left the index behind. Reading the schema for yesterday's document view turned
+up a real defect: `chunks.document_id` has no foreign key to `documents` - Hibernate creates that
+table, so the constraint cannot live in `db/init.sql`, which runs before the application has ever
+started - and deleting a document removed only the document row. The chunks stayed, with their
+embeddings and keywords. Search never showed them, because the query joins documents, but they sat
+in the table forever and `/api/stats` counted them straight from `chunks`, so deleting every document
+left a page reporting "0 documents, 40 chunks". Deleting a document now removes its chunks in the
+same transaction, `/api/stats` counts only chunks whose document still exists, and a test pins each
+half: the delete path calls the cleanup, and the stats statement joins documents. An existing
+database can be cleaned up once with
+`DELETE FROM chunks c WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = c.document_id);`.
+Neither statement has been run against a real PostgreSQL here - same gap as every SQL change since
+Day 17 - so what is proven is the shape of the statements and the paths that issue them, not their
+effect on rows. 257 tests in `mvn verify`.
+
 Day 39: a document view in the page. The demo page now lists the documents and opens one: its tags
 and creation time, its indexing progress in the words the API uses ("2 of 3 chunks embedded - still
 indexing" or "ready to search"), the body, and every chunk with its length, whether it carries an

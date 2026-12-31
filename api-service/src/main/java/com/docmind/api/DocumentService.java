@@ -11,12 +11,14 @@ public class DocumentService {
     private final DocumentRepository repository;
     private final DocumentEventProducer eventProducer;
     private final ChunkCountStore chunkCounts;
+    private final ChunkDeleteStore chunkDeletes;
 
     public DocumentService(DocumentRepository repository, DocumentEventProducer eventProducer,
-            ChunkCountStore chunkCounts) {
+            ChunkCountStore chunkCounts, ChunkDeleteStore chunkDeletes) {
         this.repository = repository;
         this.eventProducer = eventProducer;
         this.chunkCounts = chunkCounts;
+        this.chunkDeletes = chunkDeletes;
     }
 
     public DocumentResponse create(DocumentRequest request) {
@@ -54,8 +56,18 @@ public class DocumentService {
         return ReindexResponse.requested(document.getId());
     }
 
+    /**
+     * Deletes a document and its chunks together. The chunks table has no foreign key to
+     * documents, so nothing removes them on its own: without this the rows stay behind, out of
+     * search results because the query joins documents, but still in the table and still counted
+     * by {@code /api/stats}. Both deletes run in one transaction, so a failure cannot leave the
+     * document gone and its chunks present.
+     */
+    @Transactional
     public void delete(UUID id) {
-        repository.delete(find(id));
+        Document document = find(id);
+        repository.delete(document);
+        chunkDeletes.deleteByDocumentId(id);
     }
 
     private Document find(UUID id) {

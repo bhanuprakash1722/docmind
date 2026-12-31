@@ -32,10 +32,12 @@ class StatsStoreSqlTest {
         verify(jdbc).queryForObject(sql.capture(), any(RowMapper.class));
         String issued = sql.getValue();
         assertTrue(issued.contains("(SELECT count(*) FROM documents)"), "document total");
-        assertTrue(issued.contains("count(*) AS chunks"), "chunk total");
-        assertTrue(issued.contains("count(embedding) AS embedded"), "embedded chunks only");
-        assertTrue(issued.contains("cardinality(keywords) > 0"), "chunks that carry keyword tags");
-        assertTrue(issued.contains("FROM chunks"), "one aggregate over chunks answers the rest");
+        assertTrue(issued.contains("count(c.id) AS chunks"), "chunk total");
+        assertTrue(issued.contains("count(c.embedding) AS embedded"), "embedded chunks only");
+        assertTrue(issued.contains("cardinality(c.keywords) > 0"),
+                "chunks that carry keyword tags");
+        assertTrue(issued.contains("FROM chunks c JOIN documents d ON d.id = c.document_id"),
+                "a chunk whose document is gone is not in the index, so it is not counted");
     }
 
     @Test

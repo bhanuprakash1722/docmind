@@ -50,3 +50,4 @@ One meaningful step per day.
 37. [done, Day 37] Paging on the demo page: Previous/Next over the ranking, and every change of query, mode, page size or filter drops back to page one
 38. [done, Day 38] "More like this" on every hit in the demo page, using the related-chunks endpoint
 39. [done, Day 39] Document view in the demo page: document list, indexing progress, chunk list with previews, and a reindex button
+40. [done, Day 40] Deleting a document removes its chunks, and the index counts stop including chunks whose document is gone
