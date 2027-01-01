@@ -20,12 +20,21 @@ public class ChunkStore {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Inserts a document's chunks, but only while the document still exists: the insert carries
+     * its own {@code WHERE EXISTS} against {@code documents}, so a delete that lands between the
+     * check in {@link IndexingService} and this write cannot put chunks back for a document that
+     * is gone. Checking here rather than in Java is what makes it a single statement with no
+     * window between the question and the answer.
+     */
     public void saveAll(List<ChunkRecord> chunks) {
         if (chunks.isEmpty()) {
             return;
         }
         jdbc.batchUpdate(
-                "INSERT INTO chunks (id, document_id, chunk_index, content) VALUES (?, ?, ?, ?) "
+                "INSERT INTO chunks (id, document_id, chunk_index, content) "
+                        + "SELECT ?, ?, ?, ? WHERE EXISTS "
+                        + "(SELECT 1 FROM documents d WHERE d.id = ?) "
                         + "ON CONFLICT (document_id, chunk_index) DO UPDATE SET content = EXCLUDED.content",
                 chunks,
                 chunks.size(),
@@ -34,7 +43,21 @@ public class ChunkStore {
                     ps.setObject(2, chunk.documentId());
                     ps.setInt(3, chunk.chunkIndex());
                     ps.setString(4, chunk.content());
+                    ps.setObject(5, chunk.documentId());
                 });
+    }
+
+    /**
+     * Whether a document still exists. The api-service owns the documents table - Hibernate
+     * creates it - but both services share one schema, and this service writes rows keyed by a
+     * document id, so it has to be able to ask whether that document is still there before
+     * spending an embedding pass on it.
+     */
+    public boolean documentExists(UUID documentId) {
+        Boolean exists = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ?)", Boolean.class,
+                documentId);
+        return Boolean.TRUE.equals(exists);
     }
 
     /** Writes vectors for already-saved chunks (same order and size as {@code chunks}). */

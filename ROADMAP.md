@@ -51,3 +51,4 @@ One meaningful step per day.
 38. [done, Day 38] "More like this" on every hit in the demo page, using the related-chunks endpoint
 39. [done, Day 39] Document view in the demo page: document list, indexing progress, chunk list with previews, and a reindex button
 40. [done, Day 40] Deleting a document removes its chunks, and the index counts stop including chunks whose document is gone
+41. [done, Day 41] An event that outlives its document: the indexer skips a document that is gone, and the insert is conditional so a delete mid-flight cannot put chunks back

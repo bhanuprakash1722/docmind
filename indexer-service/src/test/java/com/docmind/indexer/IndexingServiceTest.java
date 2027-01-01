@@ -7,10 +7,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -18,6 +20,11 @@ class IndexingServiceTest {
 
     private final ChunkStore store = mock(ChunkStore.class);
     private final IndexingService service = new IndexingService(store, new DeterministicEmbedder());
+
+    @BeforeEach
+    void theDocumentExistsUnlessATestSaysOtherwise() {
+        when(store.documentExists(any(UUID.class))).thenReturn(true);
+    }
 
     private static DocumentCreatedEvent event(UUID id, String body) {
         return new DocumentCreatedEvent(id, "title", body, Instant.now());
@@ -61,7 +68,10 @@ class IndexingServiceTest {
     @Test
     void blankBodyStoresNothing() {
         assertEquals(0, service.index(event(UUID.randomUUID(), "   ")));
-        verifyNoInteractions(store);
+
+        verify(store, never()).saveAll(any());
+        verify(store, never()).saveEmbeddings(any(), any());
+        verify(store, never()).saveKeywords(any(), any());
     }
 
     @Test
@@ -82,5 +92,21 @@ class IndexingServiceTest {
         verify(store).saveKeywords(any(), keywords.capture());
         assertEquals(count, keywords.getValue().size());
         assertEquals("kafka", keywords.getValue().get(0).get(0));
+    }
+
+    @Test
+    void aDocumentDeletedBeforeItsEventIsSkippedEntirely() {
+        UUID id = UUID.randomUUID();
+        when(store.documentExists(id)).thenReturn(false);
+        Embedder embedder = mock(Embedder.class);
+        IndexingService withMockEmbedder = new IndexingService(store, embedder);
+
+        int count = withMockEmbedder.index(event(id, "Employees get twelve days of leave."));
+
+        assertEquals(0, count, "nothing was indexed");
+        verify(store, never()).saveAll(any());
+        verify(store, never()).saveEmbeddings(any(), any());
+        verify(store, never()).saveKeywords(any(), any());
+        verifyNoInteractions(embedder);
     }
 }

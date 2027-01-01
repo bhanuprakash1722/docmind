@@ -3,6 +3,7 @@ package com.docmind.indexer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -64,6 +65,9 @@ class DocumentCreatedPipelineKafkaTest {
     @Test
     void consumesEventChunksEmbedsAndStoresAndSurvivesRedelivery() throws Exception {
         UUID documentId = UUID.randomUUID();
+        // The indexer asks whether the document still exists before spending an embedding
+        // pass on it; this test owns the Kafka path, so it answers yes.
+        when(chunkStore.documentExists(documentId)).thenReturn(true);
         String body = longBody();
         List<TextChunk> expectedChunks = chunker.chunk(body);
         assertThat(expectedChunks.size())

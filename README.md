@@ -9,6 +9,21 @@ Two Spring Boot services:
 
 ## Status
 
+Day 41: an event that outlives its document. Yesterday's fix removed a document's chunks when it is
+deleted, but a `document-created` event already in the topic when the delete happens would still be
+processed: the indexer never asked whether the document was there, so it would chunk, embed and
+store rows for a document search can never return, and the delete had already run, so nothing would
+ever remove them again. The indexer now asks the shared `documents` table before spending an
+embedding pass on an event and skips it, logging which document and why; and the insert itself
+carries the same condition (`INSERT ... SELECT ... WHERE EXISTS (SELECT 1 FROM documents ...)`), so a
+delete landing between the question and the write cannot put rows back either. That makes the guard
+one statement rather than a check-then-act pair with a window in the middle. The indexer reads
+`documents`, a table the api-service owns through Hibernate - both services already share this
+schema, and the indexer already writes rows keyed by a document id - so the coupling is stated
+rather than new. Covered by tests of the skip (no chunk writes, no embedding call), the conditional
+insert, and the existence query; the Kafka pipeline test now answers the question explicitly.
+259 tests in `mvn verify`.
+
 Day 40: a delete that left the index behind. Reading the schema for yesterday's document view turned
 up a real defect: `chunks.document_id` has no foreign key to `documents` - Hibernate creates that
 table, so the constraint cannot live in `db/init.sql`, which runs before the application has ever

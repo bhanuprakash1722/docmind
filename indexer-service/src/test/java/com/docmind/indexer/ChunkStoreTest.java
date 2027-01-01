@@ -42,12 +42,15 @@ class ChunkStoreTest {
         verify(jdbc).batchUpdate(sql.capture(), eq(List.of(chunk)), eq(1), setter.capture());
         assertTrue(sql.getValue().contains("ON CONFLICT (document_id, chunk_index)"),
                 "inserts must be idempotent on the natural key");
+        assertTrue(sql.getValue().contains("WHERE EXISTS (SELECT 1 FROM documents d WHERE d.id = ?)"),
+                "an insert for a document that no longer exists writes nothing, in the same statement");
 
         PreparedStatement ps = mock(PreparedStatement.class);
         setter.getValue().setValues(ps, chunk);
         verify(ps).setObject(1, chunk.id());
         verify(ps).setObject(2, chunk.documentId());
         verify(ps).setInt(3, 0);
+        verify(ps).setObject(5, chunk.documentId());
         verify(ps).setString(4, "content");
     }
 
@@ -92,5 +95,18 @@ class ChunkStoreTest {
 
         assertEquals(3, deleted);
         verify(jdbc).update("DELETE FROM chunks WHERE document_id = ?", documentId);
+    }
+
+    @Test
+    void asksWhetherTheDocumentStillExists() {
+        UUID documentId = UUID.randomUUID();
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(documentId))).thenReturn(true);
+
+        assertTrue(store.documentExists(documentId));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), eq(documentId));
+        assertTrue(sql.getValue().contains("SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ?)"),
+                "the question is asked of the shared documents table, not answered locally");
     }
 }
