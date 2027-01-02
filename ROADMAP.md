@@ -52,3 +52,4 @@ One meaningful step per day.
 39. [done, Day 39] Document view in the demo page: document list, indexing progress, chunk list with previews, and a reindex button
 40. [done, Day 40] Deleting a document removes its chunks, and the index counts stop including chunks whose document is gone
 41. [done, Day 41] An event that outlives its document: the indexer skips a document that is gone, and the insert is conditional so a delete mid-flight cannot put chunks back
+42. [done, Day 42] Compose healthchecks and depends_on: condition: service_healthy, so a cold start waits for Postgres and Kafka instead of retrying

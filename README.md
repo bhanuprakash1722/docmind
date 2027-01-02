@@ -9,6 +9,19 @@ Two Spring Boot services:
 
 ## Status
 
+Day 42: a cold start that waits. `docker compose up` used to start both services as soon as the
+Postgres and Kafka containers existed, so the first thing a fresh stack logged was a connection
+refused and a retry. The compose file now says when the infrastructure is actually ready - Postgres
+by `pg_isready`, Kafka by asking the broker for its API versions once - and both services declare
+`depends_on` with `condition: service_healthy`, so they start after it, not alongside it. Each
+service also has a healthcheck of its own, a port probe rather than an HTTP call because the JRE
+base image ships no curl or wget, so `docker compose up --wait` has something to wait for. A test
+reads the file as data and fails if a dependency goes back to a plain list or loses its healthcheck,
+which is the shape that would silently reintroduce the retry. The compose file has not been run
+here - there is no Docker in this environment - so what is verified is that it parses, that the
+conditions are declared and that the probes are the ones written; not that the containers come up.
+263 tests in `mvn verify`.
+
 Day 41: an event that outlives its document. Yesterday's fix removed a document's chunks when it is
 deleted, but a `document-created` event already in the topic when the delete happens would still be
 processed: the indexer never asked whether the document was there, so it would chunk, embed and
@@ -296,7 +309,7 @@ Embeddings are computed in-process. No API keys, no usage cost, and the model ca
 ## Run locally
 
 ```bash
-docker compose up -d postgres kafka   # infrastructure only
+docker compose up -d --wait postgres kafka   # infrastructure only, and wait until it is ready
 mvn -pl indexer-service spring-boot:run
 mvn -pl api-service spring-boot:run
 ```

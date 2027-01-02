@@ -8,6 +8,15 @@ services:
     ports: ["5432:5432"]
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    # "The container started" is not "Postgres is accepting connections". Without this the
+    # services open their pools against a socket that is not listening yet and retry, which is
+    # why a cold `docker compose up` used to log connection refused before it worked.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docmind -d docmind"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
   kafka:
     image: apache/kafka:3.8.0
@@ -21,6 +30,15 @@ services:
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    # A broker that has started is not a broker that answers requests: this asks the broker for
+    # its API versions, which only works once the listener is serving.
+    healthcheck:
+      test: ["CMD-SHELL",
+             "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
 
   api-service:
     build:
@@ -30,9 +48,19 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/docmind
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    # The JRE base image has no curl or wget, so this checks the port the application listens on
+    # rather than /actuator/health: an open 8081 means Spring Boot finished starting.
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8081'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     depends_on:
-      - postgres
-      - kafka
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
 
   indexer-service:
     build:
@@ -42,6 +70,14 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/docmind
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8082'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     depends_on:
-      - postgres
-      - kafka
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
